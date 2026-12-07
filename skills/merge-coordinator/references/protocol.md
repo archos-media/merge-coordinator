@@ -1,5 +1,7 @@
 # The landing protocol
 
+How the parts fit together is in the repository's [spec](../../../SPEC.md).
+
 Every step below is re-runnable. `land.sh` reads the world each time rather than
 carrying state, so a refused run leaves nothing to clean up except the claim,
 which it releases on its way out.
@@ -63,6 +65,12 @@ Stuck claim: `land.sh <number> --release-claim`.
 
 `compare/<base>...<head>` and refuse anything with `behind_by > 0`.
 
+That is the `serialized-claim` rule. On `github-merge-queue` the queue tests
+the pull request against the real base, so staleness is not a fault there:
+this step refuses a pull request that **conflicts** with the base instead (and
+one whose mergeable state GitHub has not settled), and refuses
+`--update-branch` outright, since it would buy a full CI run for nothing.
+
 This is the step the whole plugin exists for. `strict_required_status_checks_policy`
 is `false`, so GitHub reports a stale PR as mergeable and its old green check
 sits there looking like evidence. It is not evidence: that run never saw the
@@ -111,7 +119,7 @@ confident wrong answer.
   `land.sh <n> --post-merge` to get them. That flag needs the pull request
   **merged**, not merely closed — one closed without merging produced no
   commit, so it has no release heading to check and invalidated nobody.
-- `backbone: serialized-claim` — squash directly. Steps 3 and 4 have just proved
+- `backbone: serialized-claim` — squash directly and delete the branch. Steps 3 and 4 have just proved
   freshness and green on this exact head, and the claim has kept anything else
   from landing in between. That is a narrower guarantee than the queue's, and it
   is only as good as the claim being respected.
@@ -133,8 +141,9 @@ and reports that as normal.
 
 ## Step 6 — release
 
-Drops the claim, deletes the branch, then asserts the default branch still
-contains a heading for the newest tag.
+Drops the claim, then asserts the default branch still contains a heading for
+the newest tag. (The branch was deleted by the merge in step 5, on
+`serialized-claim`; on a queue, GitHub's own branch setting decides.)
 
 **Why this exists.** A pull request was opened before a release was cut and
 edited the same `## [Unreleased]` block. Both sides inserted under one heading, git resolved it
@@ -154,6 +163,13 @@ follow-up PR before anything else lands.
 For every other open PR, compare its file list against the merged one. Where
 they intersect — or where both sit in the same hotspot — add the needs-rebase
 label and comment the reason.
+
+That is the `serialized-claim` rule, where every overlapping pull request has
+gone stale. On `github-merge-queue` the queue retests each one anyway, so only
+what it cannot fix is sent: a pull request that now **conflicts** gets the
+label and a comment; a shared hotspot gets a comment and no label; one whose
+mergeable state GitHub has not settled gets a heads-up and no label; and a
+clean textual overlap gets nothing.
 
 **This is the step that answers the original complaint.** Without it, the other
 session learns it was invalidated at its next red CI run, an hour later, with no
@@ -355,6 +371,12 @@ intersection and does not pretend to be.
 | `MC_GH` | the `gh` binary — a fixture script replaying canned JSON |
 | `MC_OVERLAP_INPUT` | the gathered records, so the ordering analysis runs with no network at all |
 | `MC_NOW` | the clock `deps-open.sh` measures ages against |
+| `MC_PYTHON` | the Python interpreter |
+| `MC_WORKTREE_LIST`, `MC_PID_PROBE` | `git worktree list` and the process check behind a worktree's session state |
+| `MC_CLAIM_RETRIES`, `MC_CLAIM_SLEEP`, `MC_MERGEABLE_SLEEP`, `MC_RERUN_WAIT`, `MC_RERUN_POLL` | the waits and retries, so a suite does not sleep |
+| `MC_CLAIM_WORKFLOW` | the issue claim workflow's file name (default `issue-claim.yml`) |
+| `MC_VENDOR_SOURCE`, `MC_VENDOR_STAMP`, `MC_VENDOR_REMOTE_TAGS` | the release source, the pin stamp and the tag list the pinned-copy scripts read |
+| `MC_PROBE` | the path to `probe-live.sh`'s expectations file |
 
 Every rule runs identically under these; they replace the inputs, never the
 logic. `scripts/test-*.sh` uses them.

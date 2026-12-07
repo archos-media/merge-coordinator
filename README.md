@@ -434,6 +434,7 @@ without the aggregate job reporting a green that tested nothing.
 
 | Path | What it is |
 |---|---|
+| `SPEC.md`, `spec/` | How it is built: the running parts, how they connect, the rules that must not break, and where every doc is |
 | `skills/merge-coordinator/SKILL.md` | When and how a session coordinates |
 | `skills/merge-coordinator/references/` | The [protocol](skills/merge-coordinator/references/protocol.md), step by step, and the [adoption guide](skills/merge-coordinator/references/adopting.md) |
 | `commands/` | `/merge-register`, `/merge-ready`, `/merge-status`, `/merge-land`, `/merge-deps` |
@@ -451,7 +452,7 @@ without the aggregate job reporting a green that tested nothing.
 Releases are tags, `vN.N.N`, matching `version` in `.claude-plugin/plugin.json`
 (CI refuses a tag that doesn't). An installed plugin updates only when that
 version changes, so every pull request that changes a file outside the
-top-level `README.md` and `.github/` raises it. `scripts/check-version-bump.sh`
+top-level `README.md`, `SPEC.md`, `spec/` and `.github/` raises it. `scripts/check-version-bump.sh`
 fails the pull request that doesn't. After every merge, `scripts/release-tag.sh`
 fails `main`'s run if a plugin file changed since the commit that set the
 current version, and otherwise tags that commit `v<version>` if it is not

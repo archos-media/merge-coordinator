@@ -25,6 +25,10 @@ Pull requests and reports that read as unreviewed AI output are closed.
 
 ## Making a change
 
+- **Read [SPEC.md](SPEC.md) first.** It says which parts run and how they
+  connect. A change to a part updates its page in `spec/parts/` in the same
+  pull request.
+
 - **Run the offline suites** before you push. They need bash, git, Python 3
   and `gh` on the path, but no network and no GitHub login. On Windows, use
   Git Bash.
@@ -34,7 +38,7 @@ Pull requests and reports that read as unreviewed AI output are closed.
   ```
 
 - **Raise the version.** Every change to a file outside the top-level
-  `README.md` and `.github/` raises `version` in `.claude-plugin/plugin.json`,
+  `README.md`, `SPEC.md`, `spec/` and `.github/` raises `version` in `.claude-plugin/plugin.json`,
   because an installed plugin updates only when that number changes. CI fails
   a pull request that doesn't (`scripts/check-version-bump.sh`).
 - **Add a line to `CHANGELOG.md`**, under the `## [vN.N.N]` heading for the

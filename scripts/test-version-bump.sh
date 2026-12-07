@@ -124,6 +124,22 @@ DOCS=$(commit docs-only)
 check "$BASE" "$DOCS"
 expect "README.md and .github/** need no bump" 0 "2 file(s) changed, none of them ships"
 
+branch spec-only
+printf 'spec\n' >"$R/SPEC.md"
+mkdir -p "$R/spec/parts"
+printf 'part\n' >"$R/spec/parts/hooks.md"
+SPEC=$(commit spec-only)
+check "$BASE" "$SPEC"
+expect "SPEC.md and spec/** need no bump" 0 "2 file(s) changed, none of them ships"
+
+branch nested-spec
+mkdir -p "$R/scripts/spec"
+printf 'spec\n' >"$R/scripts/SPEC.md"
+printf 'part\n' >"$R/scripts/spec/x.md"
+NESTED_SPEC=$(commit nested-spec)
+check "$BASE" "$NESTED_SPEC"
+expect "only the top-level SPEC.md and spec/ are exempt" 1 "scripts/SPEC.md" "scripts/spec/x.md"
+
 # --------------------------------------------------------------------------
 # Versions compare as numbers
 # --------------------------------------------------------------------------
