@@ -50,7 +50,7 @@ flowchart LR
 
 Each rule links to where it is decided or written in full.
 
-1. **The merge guard and the landing checks fail closed.** The merge guard refuses when it cannot read the landing label, and a required check that cannot be found is a failure, never a pass. Two hooks fail open on purpose, and say so: `guard-claim.sh` (the issue claim check on GitHub is the gate) and `guard-vendored-edit.sh`. ([guard-merge.sh](scripts/guard-merge.sh), header; [lib/gh.sh](scripts/lib/gh.sh), header; [guard-claim.sh](scripts/guard-claim.sh), header)
+1. **The merge guard and the landing checks fail closed.** The merge guard refuses when it cannot read the landing label, and a required check that cannot be found is a failure, never a pass. The exceptions are on purpose, and each says so: `guard-claim.sh` (the issue claim check on GitHub is the gate) and `guard-vendored-edit.sh` fail open, and the merge and ready guards let a command through on a machine with no Python, where they cannot read anything. ([guard-merge.sh](scripts/guard-merge.sh), header; [lib/gh.sh](scripts/lib/gh.sh), header; [guard-claim.sh](scripts/guard-claim.sh), header; [guard-merge.sh](scripts/guard-merge.sh), "No python")
 2. **A merge goes through the landing sequence.** The merge hook refuses a merge of a pull request that does not hold the landing label, and refuses when it cannot read the label. ([guard-merge.sh](scripts/guard-merge.sh), header)
 3. **`land.sh` does no local git work.** It only talks to GitHub; when a branch needs a rebase it prints the commands and stops. ([land.sh](scripts/land.sh), header)
 4. **`land.sh` carries no state.** It reads the world each time, so every step can be re-run. ([protocol](skills/merge-coordinator/references/protocol.md), top)

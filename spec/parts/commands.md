@@ -35,7 +35,7 @@ Part of the [spec](../../SPEC.md). Starts at [commands/](../../commands/) (five 
 
 ## Owns
 
-- **Data:** on GitHub, per adopting repository: the labels `labels.landing`, `labels.blocked` and `labels.needsRebase` name in the config (`merge:landing`, `merge:blocked`, `merge:needs-rebase` in the example) and the fixed `deps:safe`, `deps:unsafe`, `deps:needs-fixup`. It reads, but does not write, the duplicate-claim label the [adopter-ci](adopter-ci.md) part owns; the `<!-- merge-coordinator:footprint -->` block in a pull request body; the notify and verdict comments.
+- **Data:** on GitHub, per adopting repository: the labels `labels.landing`, `labels.blocked` and `labels.needsRebase` name in the config (`merge:landing`, `merge:blocked`, `merge:needs-rebase` in the example) and the fixed `deps:safe`, `deps:unsafe`, `deps:needs-fixup`; the `<!-- merge-coordinator:footprint -->` block in a pull request body; the notify and verdict comments. It reads, but does not write, the duplicate-claim label the [adopter-ci](adopter-ci.md) part owns.
 - **Interfaces:** the five slash commands and their flags; the config file `.github/merge-coordinator.json` ([config.example.json](../../config.example.json) has every key and why); exit codes 0 / 1 / 2 / 3 where a script answers a question.
 
 ## Decisions
