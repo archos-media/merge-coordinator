@@ -434,7 +434,7 @@ without the aggregate job reporting a green that tested nothing.
 
 | Path | What it is |
 |---|---|
-| `SPEC.md`, `spec/` | How it is built: the running parts, how they connect, the rules that must not break, and where every doc is |
+| [`SPEC.md`](SPEC.md), `spec/` | How it is built: the running parts, how they connect, the rules that must not break, and where every doc is |
 | `skills/merge-coordinator/SKILL.md` | When and how a session coordinates |
 | `skills/merge-coordinator/references/` | The [protocol](skills/merge-coordinator/references/protocol.md), step by step, and the [adoption guide](skills/merge-coordinator/references/adopting.md) |
 | `commands/` | `/merge-register`, `/merge-ready`, `/merge-status`, `/merge-land`, `/merge-deps` |

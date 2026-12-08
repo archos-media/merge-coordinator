@@ -20,7 +20,7 @@ flowchart LR
 - **An adopting repository's GitHub Actions:** the issue claim check and the pinned-copy check, run from a pinned copy in `tools/merge-coordinator/`.
 - **This repository's GitHub Actions:** the offline suites, then the release tag and GitHub Release on `main`.
 
-All state is on GitHub (labels, a block in the pull request body, comments) plus one config file per adopting repository, `.github/merge-coordinator.json`. There is no database and no state file.
+All state is on GitHub (labels, a block in the pull request body, comments) plus, in each adopting repository, the config file `.github/merge-coordinator.json` and, where it keeps a pinned copy, the stamp `.github/merge-coordinator.vendor`. There is no database.
 
 ## Parts
 
@@ -50,14 +50,14 @@ flowchart LR
 
 Each rule links to where it is decided or written in full.
 
-1. **"I could not look" and "there is nothing there" never produce the same answer.** A required check that cannot be found is a failure, never a pass. ([guard-merge.sh](scripts/guard-merge.sh), header; [lib/gh.sh](scripts/lib/gh.sh), header)
+1. **The merge guard and the landing checks fail closed.** The merge guard refuses when it cannot read the landing label, and a required check that cannot be found is a failure, never a pass. Two hooks fail open on purpose, and say so: `guard-claim.sh` (the issue claim check on GitHub is the gate) and `guard-vendored-edit.sh`. ([guard-merge.sh](scripts/guard-merge.sh), header; [lib/gh.sh](scripts/lib/gh.sh), header; [guard-claim.sh](scripts/guard-claim.sh), header)
 2. **A merge goes through the landing sequence.** The merge hook refuses a merge of a pull request that does not hold the landing label, and refuses when it cannot read the label. ([guard-merge.sh](scripts/guard-merge.sh), header)
 3. **`land.sh` does no local git work.** It only talks to GitHub; when a branch needs a rebase it prints the commands and stops. ([land.sh](scripts/land.sh), header)
 4. **`land.sh` carries no state.** It reads the world each time, so every step can be re-run. ([protocol](skills/merge-coordinator/references/protocol.md), top)
 5. **A declared footprint never removes a warning and never changes the landing order.** It unions with the real file list and never replaces it. ([SKILL.md](skills/merge-coordinator/SKILL.md), "Before you start work"; [protocol](skills/merge-coordinator/references/protocol.md), "Declared paths")
 6. **A pinned copy is never edited.** Change it here, release, re-vendor. ([SKILL.md](skills/merge-coordinator/SKILL.md), top; [README](README.md#releases-and-copies-in-other-repositories))
 7. **A change that ships raises the version**, because an installed plugin updates only when it changes. ([check-version-bump.sh](scripts/check-version-bump.sh), header; [CONTRIBUTING](CONTRIBUTING.md))
-8. **The merge hook can be stepped over in an emergency**, because a control that cannot be gets deleted rather than respected. `MERGE_COORDINATOR_OVERRIDE=1` passes the merge and ready hooks; `land.sh --admin` steps over the review requirement and nothing else. ([guard-merge.sh](scripts/guard-merge.sh), header; [README](README.md#faq); [protocol](skills/merge-coordinator/references/protocol.md), "Step 1 — preflight")
+8. **The merge hook can be stepped over in an emergency**, because a control that cannot be gets deleted rather than respected. `MERGE_COORDINATOR_OVERRIDE=1` passes the merge and ready hooks; `land.sh --admin` steps over the review requirement and nothing else. ([guard-merge.sh](scripts/guard-merge.sh), header; [README](README.md#hooks-that-keep-sessions-on-the-path); [protocol](skills/merge-coordinator/references/protocol.md), "Step 1 — preflight")
 9. **The hooks are guardrails for agents, not a security boundary.** They read the command Claude asked to run, not its subprocesses. ([SECURITY](SECURITY.md); [guard-merge.sh](scripts/guard-merge.sh), header)
 10. **It reads no token itself and sends nothing anywhere but GitHub**, through `gh` and `git` run as the user. ([SECURITY](SECURITY.md); [README](README.md#faq))
 
@@ -74,4 +74,4 @@ Each rule links to where it is decided or written in full.
 - Releases and pinned copies: [README](README.md#releases-and-copies-in-other-repositories), [CHANGELOG](CHANGELOG.md).
 - Security: [SECURITY](SECURITY.md).
 
-**Process:** [README](README.md), [CONTRIBUTING](CONTRIBUTING.md), [CHANGELOG](CHANGELOG.md), [SUPPORT](SUPPORT.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [CLAUDE.md](CLAUDE.md).
+**Process:** [README](README.md), [CONTRIBUTING](CONTRIBUTING.md), [CHANGELOG](CHANGELOG.md), [SUPPORT](SUPPORT.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [.claude/CLAUDE.md](.claude/CLAUDE.md) (agent instructions).

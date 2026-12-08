@@ -2,8 +2,8 @@
 
 The plugin holds nothing about any particular repository. Everything specific
 lives in one config file. Adoption is: install the plugin once, write the
-config, create three labels. How the parts fit together is in the repository's
-[spec](../../../SPEC.md).
+config, create three labels. How the plugin's parts fit together is in this
+plugin's [spec](../../../SPEC.md).
 
 ## 1. The plugin
 

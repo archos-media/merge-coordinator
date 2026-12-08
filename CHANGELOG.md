@@ -10,14 +10,14 @@ fails a pull request whose version has no section.
 
 - **Added:** `SPEC.md` and `spec/parts/`, an architecture spec: what the
   plugin is, its running parts and how they connect, the rules that must not
-  break, and where every doc is. A `CLAUDE.md` points agents at it.
+  break, and where every doc is. `.claude/CLAUDE.md` points agents at it.
 - **Changed:** the top-level `SPEC.md` and `spec/**` no longer need a version
   bump, like `README.md` and `.github/**`.
 - **Fixed:** docs that disagreed with the code. The protocol now gives the
   merge-queue behaviour of steps 3 and 7, says the branch is deleted by the
   merge in step 5 (not step 6), and lists every test seam. The adoption guide
-  and the skill name the hooks that act without a config, and the adoption
-  guide names the duplicate-claim label. `/merge-ready` names the title and
+  names the hooks that act without a config and the duplicate-claim label, and
+  the skill names the merge and ready guards' exception. `/merge-ready` names the title and
   duplicate-claim stops, and `config.example.json` names the optional
   `labels.duplicateClaim`.
 

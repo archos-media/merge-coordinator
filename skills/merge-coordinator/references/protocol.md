@@ -1,6 +1,6 @@
 # The landing protocol
 
-How the parts fit together is in the repository's [spec](../../../SPEC.md).
+How the plugin's parts fit together is in this plugin's [spec](../../../SPEC.md).
 
 Every step below is re-runnable. `land.sh` reads the world each time rather than
 carrying state, so a refused run leaves nothing to clean up except the claim,
@@ -377,6 +377,9 @@ intersection and does not pretend to be.
 | `MC_CLAIM_WORKFLOW` | the issue claim workflow's file name (default `issue-claim.yml`) |
 | `MC_VENDOR_SOURCE`, `MC_VENDOR_STAMP`, `MC_VENDOR_REMOTE_TAGS` | the release source, the pin stamp and the tag list the pinned-copy scripts read |
 | `MC_PROBE` | the path to `probe-live.sh`'s expectations file |
+| `MC_FIXTURES` | the directory of canned responses `fixture-gh.sh` replays |
+| `MC_GH_TIMEOUT`, `MC_DEPS_TIMEOUT`, `MC_DEPS_NOTICE_TIMEOUT`, `MC_OVERLAP_TIMEOUT`, `MC_VENDOR_BUDGET` | the deadlines the hooks and the Dependabot notice give a lookup |
+| `MC_DEPS_NOTICE=off` | the Dependabot notice `register.sh` prints (`register-hook.sh` prints its own) |
 
 Every rule runs identically under these; they replace the inputs, never the
 logic. `scripts/test-*.sh` uses them.
