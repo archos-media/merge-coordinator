@@ -13,7 +13,8 @@ mergeable.
 
 **Check the repository uses it first.** Everything below applies only where
 `.github/merge-coordinator.json` exists at the repository root. Without it the
-hooks stand aside and the scripts refuse to run; say so rather than improvise
+hooks stand aside (the merge and ready hooks still refuse a command whose target
+repository they cannot read) and the scripts refuse to run; say so rather than improvise
 the sequence by hand. To adopt it, follow `references/adopting.md`.
 
 **A `tools/merge-coordinator/` folder is a pinned copy, not source.** Never
@@ -105,7 +106,8 @@ hook refuses it, and it refuses it because every step the sequence performs is
 one that a bare merge skips.
 
 The sequence is seven steps and is safe to re-run from any point: preflight,
-claim, freshness, verify, land, release, notify. `references/protocol.md` has
+claim, freshness, verify, land, release, notify. A step 0 runs before them: a
+waiting Dependabot pull request stops the land (see above). `references/protocol.md` has
 each one, what it refuses, and how to recover.
 
 ## Four things that look fine and are not

@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy this to .github/merge-coordinator.json in your repository and edit it. Nothing in the plugin reads repository specifics from anywhere else. Every key below is required except $comment, outOfQueueCi and dependabot.",
+  "$comment": "Copy this to .github/merge-coordinator.json in your repository and edit it. Nothing in the plugin reads repository specifics from anywhere else. Every key below is required except $comment, outOfQueueCi and dependabot. One optional key is not shown: labels.duplicateClaim, the label the issue claim check puts on a pull request whose issue is already claimed (default merge:duplicate-claim).",
 
   "repo": "OWNER/NAME",
   "defaultBranch": "main",

@@ -23,11 +23,19 @@ Take pull request **$ARGUMENTS** out of draft.
    builds a tree nothing has tested and a CI cache keyed on the tree cannot
    avoid it.
 
-   **It stops first while a Dependabot pull request is waiting.** Ask the user,
-   naming each one it lists: "Dependabot PR #N (what it bumps, how old, its CI)
-   is waiting. Land it first?" Yes: `/merge-deps N`, then run this again.
-   Later: run this again with `--skip-deps`. That lasts one run. `--force` does
-   not get past this stop, so do not reach for it.
+   **Three stops come before that check, and `--force` gets past none of
+   them.** In order:
+
+   - A title that is only the branch name. The squash commit takes the title,
+     so set a real one with `gh pr edit <number> --title "..."` and run this
+     again.
+   - The `merge:duplicate-claim` label. Another open pull request already
+     claims this one's issue: resolve the claim first.
+   - A waiting Dependabot pull request. Ask the user, naming each one it
+     lists: "Dependabot PR #N (what it bumps, how old, its CI) is waiting.
+     Land it first?" Yes: `/merge-deps N`, then run this again. Later: run
+     this again with `--skip-deps`. That lasts one run. Do not reach for
+     `--force` here.
 
 3. It also refuses when it could not work out what is ahead. That is not the
    same answer as "nothing is ahead" and is never treated as one. Run

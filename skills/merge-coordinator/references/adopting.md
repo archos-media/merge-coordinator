@@ -2,7 +2,8 @@
 
 The plugin holds nothing about any particular repository. Everything specific
 lives in one config file. Adoption is: install the plugin once, write the
-config, create three labels.
+config, create three labels. How the plugin's parts fit together is in this
+plugin's [spec](../../../SPEC.md).
 
 ## 1. The plugin
 
@@ -16,8 +17,12 @@ claude plugin install merge-coordinator@merge-coordinator --scope user
 ```
 
 Installed everywhere is safe because it is inert by default. In a repository
-with no `.github/merge-coordinator.json` every hook exits at once and every
-script refuses to run, so a project that has not adopted it sees nothing.
+with no `.github/merge-coordinator.json` the hooks step aside and every
+landing script refuses to run, so a project that has not adopted it sees
+nothing. Two exceptions: the merge and ready hooks refuse a command whose
+target repository they cannot read (it might be one that has opted in), and the
+pinned-copy hooks act wherever a `.github/merge-coordinator.vendor` stamp is,
+with or without the config.
 
 Updates do not arrive on their own for a marketplace like this one: run
 `claude plugin update merge-coordinator@merge-coordinator`.
@@ -158,6 +163,11 @@ Three, named in the config:
 | `merge:landing` | this PR holds the claim; nothing else may land |
 | `merge:blocked` | somebody stopped this on purpose |
 | `merge:needs-rebase` | something landed underneath it |
+
+A fourth, `merge:duplicate-claim` (or the name in the optional
+`labels.duplicateClaim`), marks a pull request whose issue another open pull
+request already claims. The issue claim check creates it the first time it
+needs it; `ready.sh` and `land.sh` refuse a pull request that carries it.
 
 And three more that `/merge-deps` creates the first time it records a verdict on
 a Dependabot pull request. They are fixed names, not config:

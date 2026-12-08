@@ -11,8 +11,9 @@
 # the commit that set the current version, so anything shipped since it fails,
 # including a second pull request that bumped to the same version.
 #
-# Every file ships in the plugin except the top-level README.md and
-# .github/**: those change nothing an installed copy does. Renames are listed
+# Every file ships in the plugin except the top-level README.md and SPEC.md,
+# .github/** and spec/**: those change nothing an installed copy does, and a
+# fix to the spec alone should not cost a release. Renames are listed
 # as a deletion plus an addition, so moving a plugin file into .github/ still
 # counts as a plugin change.
 #
@@ -59,7 +60,7 @@ def version_at(rev):
     return declared, tuple(int(g) for g in m.groups())
 
 def ships(path):
-    return path != "README.md" and not path.startswith(".github/")
+    return path not in ("README.md", "SPEC.md") and not path.startswith((".github/", "spec/"))
 
 def main():
     with open(os.environ["MC_CHANGED"], "rb") as fh:
