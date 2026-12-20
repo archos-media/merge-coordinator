@@ -10,7 +10,9 @@
 # its green run was produced against a main that no longer exists. "behind N"
 # means exactly that: N commits have landed since this PR was tested, and its
 # green says nothing about the tree it would produce. A branch that is behind
-# and also conflicts reads CONFLICT instead.
+# and also conflicts reads CONFLICT instead. One that is behind only by docs the
+# repository listed (docsOnlyPathsFile) reads "current (docs +N)": land.sh
+# accepts it as it is.
 #
 # On github-merge-queue it is MERGE. The queue rebuilds and retests against the
 # real base, so "behind N" is not a problem and reporting it as one is how every
@@ -45,6 +47,8 @@ backbone=$(mc_cfg_get backbone)
 landing_label=$(mc_cfg_get labels.landing)
 blocked_label=$(mc_cfg_get labels.blocked)
 rebase_label=$(mc_cfg_get labels.needsRebase)
+# Read once, so a repository with no docs list spends no call per row on it.
+docs_list=$(mc_cfg_get_opt docsOnlyPathsFile "")
 
 echo "merge-coordinator: open pull requests against $base   (backbone: $backbone)"
 echo
@@ -99,7 +103,20 @@ if [ "$backbone" = "github-merge-queue" ]; then
 else
 	middle="FRESHNESS"
 fi
-printf '  %-6s %-9s %-11s %-9s %-9s %-11s %s\n' "PR" "STATE" "$middle" "CHECKS" "ISSUE" "SESSION" "TITLE"
+printf '  %-6s %-9s %-17s %-9s %-9s %-11s %s\n' "PR" "STATE" "$middle" "CHECKS" "ISSUE" "SESSION" "TITLE"
+
+# docs_only_row <number> <head sha> — true when this behind head is still
+# fresh by the docs-only rule (lib/docs_only.py). Anything it could not read is
+# false, so the row keeps "behind N", which already stops a landing.
+docs_only_row() {
+	local files answer
+	files=$(mc_pr_files "$1" 2>/dev/null) || return 1
+	answer=$(mc_docs_only "$2" "$files" 2>/dev/null) || return 1
+	case "$answer" in
+	docs-only$'\t'*) return 0 ;;
+	esac
+	return 1
+}
 
 # all_checks_skipped <mc_require_checks output> — true when it reported at
 # least one required check and every one of them skipped.
@@ -164,6 +181,12 @@ while IFS=$'\t' read -r number title draft head labels; do
 			freshness="current"
 		elif [ "$behind" = "?" ]; then
 			freshness="UNKNOWN"
+		elif [ -n "$docs_list" ] && docs_only_row "$number" "$sha"; then
+			# The same answer land.sh's step 3 would give: the base gained
+			# only listed docs, none of them in this pull request, so it
+			# lands as it is. It shares no file with what the base gained,
+			# so it cannot conflict either, and the report does not ask.
+			freshness="current (docs +$behind)"
 		else
 			freshness="behind $behind"
 			# A branch that is behind may also conflict, and then GitHub runs
@@ -222,7 +245,7 @@ while IFS=$'\t' read -r number title draft head labels; do
 
 	short="$title"
 	[ "${#short}" -gt 40 ] && short="${short:0:37}..."
-	printf '  %-6s %-9s %-11s %-9s %-9s %-11s %s\n' "#$number" "$state" "$freshness" "$verdict" "$issue" "$session" "$short"
+	printf '  %-6s %-9s %-17s %-9s %-9s %-11s %s\n' "#$number" "$state" "$freshness" "$verdict" "$issue" "$session" "$short"
 done <<EOF
 $rows
 EOF

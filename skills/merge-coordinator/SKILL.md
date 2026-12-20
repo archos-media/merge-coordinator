@@ -114,7 +114,9 @@ each one, what it refuses, and how to recover.
 
 1. **A green check on a stale head.** The run passed against a default branch
    that no longer exists. Step 3 refuses this on `serialized-claim`. GitHub does
-   not. **On `github-merge-queue` this is not a fault at all** — the queue
+   not. The one head it lets through is one behind only by paths in the
+   repository's docs list, none of which the pull request changes
+   (`docsOnlyPathsFile`). **On `github-merge-queue` this is not a fault at all** — the queue
    rebuilds and retests against the real base, so step 3 refuses a *conflict*
    instead, and refusing staleness there just buys a rebase and a full CI run
    for nothing.

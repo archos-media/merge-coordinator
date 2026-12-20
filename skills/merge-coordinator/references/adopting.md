@@ -104,6 +104,13 @@ Copy `config.example.json` to `.github/merge-coordinator.json` and edit it.
   push to the default branch (see below). It names the workflow files to fire
   after landing merges a PR *itself*, with no queue in front of it. Leave the
   key out and nothing is fired.
+- **`docsOnlyPathsFile`** — optional, `serialized-claim` only. A file in the
+  repository, read from the default branch, with one glob a line (`*` within
+  one folder, `**` across folders, `#` for a comment). A pull request behind
+  the default branch only by files that match it, none of which it changes
+  itself, lands without a rebase. List a path only when a change to it cannot
+  change a required check's result; a review tool or a CI docs lane can read
+  the same file. Leave the key out and a head that is behind is always refused.
 - **`dependabot`** — optional. `/merge-deps` reads it when it reviews a
   Dependabot pull request. `fixups` names a command that must run when a file
   changes. `pairings` names two packages that must move together:

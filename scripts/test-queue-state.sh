@@ -517,6 +517,98 @@ mv "$FIX/routes.new" "$FIX/routes"
 run "a failed Dependabot look is one line with the reason, and the report still prints" "#10" \
 	"could not check Dependabot pull requests (could not list the open pull requests of example/repo)"
 
+# --------------------------------------------------------------------------
+# Docs-only freshness (docsOnlyPathsFile). A PR behind main only by listed docs
+# it does not touch reads current, as land.sh would land it. Anything else
+# keeps "behind N".
+# --------------------------------------------------------------------------
+sed 's/"backbone": "serialized-claim",/"backbone": "serialized-claim", "docsOnlyPathsFile": ".github\/docs-paths",/' \
+	"$WORK/config.json" >"$WORK/config-docs.json"
+grep -q 'docsOnlyPathsFile' "$WORK/config-docs.json" ||
+	{ echo "FAIL: the docs-list fixture config was not written"; exit 1; }
+
+# docs_case <compare paths as a JSON array> <count> — #10 is 3 behind, main
+# changed those paths, and #10 changes src/app.go.
+docs_case() {
+	reset_fixture
+	printf '3\n' >"$FIX/behind0.txt"
+	printf 'SPEC.md\nspec/**\n' >"$FIX/docs-paths.txt"
+	printf '{"count": %s, "paths": %s}\n' "$2" "$1" >"$FIX/compare-docs.json"
+	printf 'src/app.go\n' >"$FIX/files10.txt"
+	printf 'true\n' >"$FIX/mergeable.txt"
+	{
+		printf 'api repos/%s/compare/sha10...main*\tcompare-docs.json\n' "$REPO"
+		printf 'api repos/%s/contents/.github/docs-paths?ref=main*\tdocs-paths.txt\n' "$REPO"
+		printf 'api --paginate repos/%s/pulls/10/files*\tfiles10.txt\n' "$REPO"
+		printf 'api repos/%s/pulls/10 --jq .mergeable\tmergeable.txt\n' "$REPO"
+		cat "$FIX/routes"
+	} >"$FIX/routes.new"
+	mv "$FIX/routes.new" "$FIX/routes"
+}
+
+# row_lacks <name> <pr> <substring> — the row must NOT contain it.
+row_lacks() {
+	local r
+	r=$(row_of "$2")
+	if [ -z "$r" ] || contains "$r" "$3"; then
+		echo "FAIL: $1 — row: ${r:-<none>}"
+		fail=$((fail + 1))
+		return
+	fi
+	echo "ok: $1"
+	pass=$((pass + 1))
+}
+
+MC_TEST_CONFIG="$WORK/config-docs.json"
+
+docs_case '["SPEC.md", "spec/parts/a.md"]' 2
+expect_row "behind only by listed docs reads current (docs +3)" 10 "current (docs +3)"
+case "$(cat "$FIX/calls.log")" in
+*".mergeable"*)
+	echo "FAIL: a docs-only current PR was asked whether it merges"
+	fail=$((fail + 1))
+	;;
+*)
+	echo "ok: a docs-only current PR is not asked whether it merges"
+	pass=$((pass + 1))
+	;;
+esac
+
+docs_case '["SPEC.md", "src/other.go"]' 2
+expect_row "behind by a path outside the list stays behind 3" 10 "behind 3"
+row_lacks "behind by a path outside the list is not called current" 10 "current"
+
+docs_case '["SPEC.md", "src/app.go"]' 2
+printf 'SPEC.md\nsrc/**\n' >"$FIX/docs-paths.txt"
+row_lacks "a listed file this PR also changed is not called current" 10 "current"
+
+docs_case '["SPEC.md"]' 1
+printf 'api repos/%s/contents/.github/docs-paths?ref=main*\tFAIL\n' "$REPO" >"$FIX/routes.new"
+cat "$FIX/routes" >>"$FIX/routes.new"
+mv "$FIX/routes.new" "$FIX/routes"
+expect_row "an unreadable docs list keeps behind 3" 10 "behind 3"
+
+docs_case '["SPEC.md"]' 1
+printf 'api --paginate repos/%s/pulls/10/files*\tFAIL\n' "$REPO" >"$FIX/routes.new"
+cat "$FIX/routes" >>"$FIX/routes.new"
+mv "$FIX/routes.new" "$FIX/routes"
+expect_row "an unreadable PR file list keeps behind 3" 10 "behind 3"
+
+# No key: the row is read exactly as before, with no call spent on the rule.
+MC_TEST_CONFIG=""
+docs_case '["SPEC.md"]' 1
+expect_row "with no docs list, behind by docs still reads behind 3" 10 "behind 3"
+case "$(cat "$FIX/calls.log")" in
+*"pulls/10/files"* | *"docs-paths"*)
+	echo "FAIL: with no docs list, the report still read for the rule"
+	fail=$((fail + 1))
+	;;
+*)
+	echo "ok: with no docs list, nothing is read for the rule"
+	pass=$((pass + 1))
+	;;
+esac
+
 echo
 echo "test-queue-state: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

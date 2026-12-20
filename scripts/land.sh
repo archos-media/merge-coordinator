@@ -17,7 +17,8 @@
 #   step 2  serialized-claim: one pull request lands at a time, repo-wide.
 #           github-merge-queue: the claim is a lock on THIS pull request only,
 #           so the queue can hold and batch several.
-#   step 3  serialized-claim: refuse a head the base has moved past.
+#   step 3  serialized-claim: refuse a head the base has moved past, unless
+#           the base gained only paths in the docs list (docsOnlyPathsFile).
 #           github-merge-queue: the queue owns freshness, so refuse a CONFLICT.
 #   step 7  serialized-claim: every overlapping pull request went stale.
 #           github-merge-queue: only a conflict or a hotspot is worth sending.
@@ -424,6 +425,22 @@ EOF
 $spot_lines
 EOF
 
+	# A head that is behind may still be fresh: when everything the base gained
+	# since this head's merge base is docs the repository listed, and this pull
+	# request changed none of it, the green result still describes the tree the
+	# merge would produce. Without this, every docs-only landing would make every
+	# other open pull request rebase and run its CI again for nothing. The rule,
+	# and every way it answers stale, is in lib/docs_only.py.
+	docs="off"
+	docs_why=""
+	if [ "$backbone" != "github-merge-queue" ] && [ "$behind" != "0" ]; then
+		docs=$(mc_docs_only "$head_sha" "$files")
+		case "$docs" in
+		stale$'\t'*) docs_why="
+	  Not docs only: ${docs#stale$'\t'}." ;;
+		esac
+	fi
+
 	if [ "$backbone" = "github-merge-queue" ]; then
 		# Refused rather than ignored. --update-branch exists to fix staleness,
 		# the queue already fixes staleness, and running it anyway would merge
@@ -460,6 +477,14 @@ EOF
 	  is known either way. Look at the pull request, or run this again in a minute."
 			;;
 		esac
+	elif [ "$behind" != "0" ] && [ "${docs%%$'\t'*}" = "docs-only" ]; then
+		IFS=$'\t' read -r _ docs_count docs_first <<<"$docs"
+		if [ "$docs_count" = "0" ]; then
+			echo "       still fresh: what $base gained leaves no file different from this head's base."
+		else
+			echo "       still fresh: what $base gained changes only the docs list's paths"
+			echo "       ($docs_count: $docs_first), and this pull request changes none of them."
+		fi
 	elif [ "$behind" != "0" ]; then
 		if [ -n "$spots" ] && [ "$update_branch" -eq 1 ]; then
 			mc_die "refusing --update-branch: this PR touches a hotspot above, and the
@@ -475,7 +500,7 @@ EOF
 		fi
 
 		mc_die "this head was tested against an older $base, so its green result says
-	  nothing about the tree it would produce. In your own worktree:
+	  nothing about the tree it would produce.$docs_why In your own worktree:
 
 	    git fetch origin
 	    git rebase origin/$base

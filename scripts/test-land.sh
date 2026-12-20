@@ -359,6 +359,100 @@ expect_fail "--update-branch is allowed when no hotspot is involved" \
 called "update-branch was actually requested" "update-branch"
 LAND_ARGS=()
 
+# With no docs list in the config, a head that is behind is refused without a
+# single extra read: the rule below is off, not merely failing.
+reset_fixture
+override "api repos/$REPO/compare/main...$SHA*" behind3.txt
+expect_fail "with no docs list, behind is refused as before" "tested against an older main"
+not_called "with no docs list, nothing is read for it" "compare/$SHA...main"
+
+# --------------------------------------------------------------------------
+# 3b. Docs-only freshness (docsOnlyPathsFile)
+#
+# A head that is behind still lands when what main gained is only listed docs
+# that this PR does not touch. Every case but the first two is a refusal: each
+# is one way the rule must answer stale, and a land.sh that let every behind
+# head through when the key was set would pass the first case alone.
+# --------------------------------------------------------------------------
+sed 's/"backbone": "serialized-claim",/"backbone": "serialized-claim", "docsOnlyPathsFile": ".github\/docs-paths",/' \
+	"$WORK/config.json" >"$WORK/config-docs.json"
+grep -q 'docsOnlyPathsFile' "$WORK/config-docs.json" ||
+	{ echo "FAIL: the docs-list fixture config was not written"; exit 1; }
+sed 's/"github-merge-queue",/"github-merge-queue", "docsOnlyPathsFile": ".github\/docs-paths",/' \
+	"$WORK/config-queue.json" >"$WORK/config-docs-queue.json"
+grep -q 'docsOnlyPathsFile' "$WORK/config-docs-queue.json" ||
+	{ echo "FAIL: the queue docs-list fixture config was not written"; exit 1; }
+
+# docs_fixture <compare paths as a JSON array> <count> — main is 3 ahead, and
+# changed those paths since the merge base. The count is the length of GitHub's
+# files list, given by hand so the fixture needs no python.
+docs_fixture() {
+	local paths="$1" count="$2"
+	reset_fixture
+	printf '# Docs: a change here cannot change a required check.\n\nSPEC.md\nspec/**\ndocs/*.md\n' >"$FIX/docs-paths.txt"
+	printf '{"count": %s, "paths": %s}\n' "$count" "$paths" >"$FIX/compare-docs.json"
+	override "api repos/$REPO/compare/main...$SHA*" behind3.txt
+	override "api repos/$REPO/compare/$SHA...main*" compare-docs.json
+	override "api repos/$REPO/contents/.github/docs-paths?ref=main*" docs-paths.txt
+}
+MC_TEST_CONFIG="$WORK/config-docs.json"
+
+docs_fixture '["SPEC.md", "spec/parts/deep/page.md", "docs/guide.md"]' 3
+expect_ok "behind by listed docs only, it lands" \
+	"still fresh" "(3: SPEC.md docs/guide.md spec/parts/deep/page.md)" "merged."
+called "the docs list is read from the default branch" "contents/.github/docs-paths?ref=main"
+
+docs_fixture '[]' 0
+expect_ok "behind with no file changed, it lands" "still fresh" "no file"
+
+docs_fixture '["SPEC.md", "src/app.go"]' 2
+expect_fail "one path outside the list makes it stale" \
+	"tested against an older main" "src/app.go, which is not in the docs list" "git rebase origin/main"
+not_called "a stale docs check does not merge" "pr merge"
+
+# The list's dialect: `*` stays within one folder, unlike a hotspot's.
+docs_fixture '["docs/deeper/guide.md"]' 1
+expect_fail "a list star does not cross folders" "docs/deeper/guide.md, which is not in the docs list"
+
+docs_fixture '["SPEC.md", "spec/parts/a.md"]' 2
+printf 'auth/handler.go\nspec/parts/a.md\n' >"$FIX/files7.txt"
+expect_fail "a docs file this PR also changed makes it stale" \
+	"both changed spec/parts/a.md"
+
+docs_fixture '["SPEC.md"]' 300
+expect_fail "a compare at GitHub's 300-file cap is stale" "more than GitHub lists"
+
+docs_fixture '["SPEC.md"]' 1
+seq 1 3000 | sed 's/^/f/' >"$FIX/files7.txt"
+expect_fail "a PR whose own file list is cut short is stale" "this pull request changes more files than GitHub lists"
+
+docs_fixture '["SPEC.md"]' 1
+override "api repos/$REPO/compare/$SHA...main*" FAIL
+expect_fail "an unreadable compare is stale" "could not read what main changed since this head"
+
+docs_fixture '["SPEC.md"]' 1
+printf '[1, 2]\n' >"$FIX/compare-docs.json"
+expect_fail "a compare answer of the wrong shape is stale" "could not read the docs list or the compare answer"
+
+docs_fixture '["SPEC.md"]' 1
+printf '{"count": 1}\n' >"$FIX/compare-docs.json"
+expect_fail "a compare answer with no file list is stale" "had no file list"
+
+docs_fixture '["SPEC.md"]' 1
+override "api repos/$REPO/contents/.github/docs-paths?ref=main*" FAIL
+expect_fail "an unreadable docs list is stale" "could not read the docs list .github/docs-paths on main"
+
+docs_fixture '["SPEC.md"]' 1
+printf '# nothing listed yet\n\n' >"$FIX/docs-paths.txt"
+expect_fail "a docs list naming no paths is stale" "names no paths"
+
+# On a queue the list is never consulted: the queue owns freshness already.
+docs_fixture '["src/app.go"]' 1
+MC_TEST_CONFIG="$WORK/config-docs-queue.json" expect_ok "on a queue, behind lands without the docs list" \
+	"no conflict with main"
+not_called "on a queue, the docs list is not read" "contents/.github/docs-paths"
+MC_TEST_CONFIG=""
+
 # --------------------------------------------------------------------------
 # 4. Verify — the three false greens
 # --------------------------------------------------------------------------
