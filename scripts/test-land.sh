@@ -458,6 +458,12 @@ docs_fixture '["db/migrations/0042-a.md"]' 1
 printf '**/*.md\n' >"$FIX/docs-paths.txt"
 printf 'db/migrations/0042-b.sql\n' >"$FIX/files7.txt"
 expect_fail "main and the PR in one hotspot is stale" "both changed files in the hotspot */migrations/**"
+# A hotspot's * crosses folders, as it does everywhere else: main's path is in
+# */migrations/** only through a * that spans db/old.
+docs_fixture '["db/old/migrations/0042-a.md"]' 1
+printf '**/*.md\n' >"$FIX/docs-paths.txt"
+printf 'db/migrations/0042-b.sql\n' >"$FIX/files7.txt"
+expect_fail "a hotspot star crosses folders in the docs rule" "both changed files in the hotspot */migrations/**"
 # A hotspot only this PR touches does not stop it: main's docs are not in it.
 docs_fixture '["SPEC.md"]' 1
 printf 'CHANGELOG.md\nauth/handler.go\n' >"$FIX/files7.txt"
