@@ -231,7 +231,9 @@ not. 262 of 263 merges went through the queue.
 - You want stale merges stopped **without** "require branches to be up to
   date", which sends every pull request back through CI each time anything
   lands. That takes a merge queue. Without one, landing asks for a rebase much
-  as that setting does, and saves only the runs that drafts skip.
+  as that setting does, and saves the runs that drafts skip, plus, with a docs
+  list (`docsOnlyPathsFile`), the runs a docs-only landing would otherwise cost
+  every other open pull request.
 - You have files that everybody appends to: a changelog, a migrations folder, a
   registry, generated code. Those are the places where a *clean* merge is the
   dangerous one.

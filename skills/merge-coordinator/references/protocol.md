@@ -65,6 +65,24 @@ Stuck claim: `land.sh <number> --release-claim`.
 
 `compare/<base>...<head>` and refuse anything with `behind_by > 0`.
 
+One exception, when the config names a docs list (`docsOnlyPathsFile`): a head
+that is behind is still fresh when every file the base changed since its merge
+base (`compare/<head>...<base>`, a renamed file's old name included) matches
+the list and is Markdown (`.md`), the pull request changes none of those files
+(its own renames counted under both names), and no hotspot holds both a file
+the base changed and one the pull request changed: a hotspot serializes even
+when no file is shared. Each line matches a whole path: `*` within one folder,
+`**` across folders, nothing more. The adopter lists
+only paths whose change cannot change a required check, so the green result
+still describes the tree the merge would produce. The list is read from the
+base, never from the branch being judged, and every doubt answers stale: a list
+that cannot be read, names nothing or has a `!` line, a compare that lists no
+file or sits at GitHub's 300-file cap, a pull request file list cut short, any
+answer that cannot be parsed. A refusal
+says which. Without the exception, landing one docs change sends every other
+open pull request back through a rebase and a full CI run. `/merge-status`
+reads the same rule and shows such a head as `current (docs +N)`.
+
 That is the `serialized-claim` rule. On `github-merge-queue` the queue tests
 the pull request against the real base, so staleness is not a fault there:
 this step refuses a pull request that **conflicts** with the base instead (and

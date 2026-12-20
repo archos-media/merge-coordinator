@@ -6,6 +6,19 @@ here is `## [vN.N.N]`, the form this repository's own release guard looks for.
 The section under it is published as that tag's GitHub Release, and CI
 fails a pull request whose version has no section.
 
+## [v0.5.7]
+
+- **Added:** `docsOnlyPathsFile`, an optional config key naming a docs list in
+  the repository (one glob a line, `*` within a folder, `**` across). On
+  `serialized-claim`, a pull request behind the default branch only by
+  Markdown files on that list, none of which it changes itself (renames count
+  under both names) and none sharing a hotspot with its own files, is still
+  fresh: `land.sh`
+  lands it without a rebase and `/merge-status` shows it as
+  `current (docs +N)`. The list is read from the default branch, and anything
+  that cannot be read or may be cut short counts as stale. Without the key,
+  nothing changes.
+
 ## [v0.5.6]
 
 - **Added:** `SPEC.md` and `spec/parts/`, an architecture spec: what the

@@ -23,6 +23,7 @@ Part of the [spec](../../SPEC.md). Starts at [commands/](../../commands/) (five 
 | `commands/merge-deps.md` → `scripts/deps.sh` | Facts on one Dependabot pull request; `--record` sets a `deps:*` label and a verdict comment | [protocol](../../skills/merge-coordinator/references/protocol.md), "Dependabot gate" |
 | `scripts/overlap.sh` | Ordering: textual, hotspot, dependency and declared overlap between open pull requests | [protocol](../../skills/merge-coordinator/references/protocol.md), "Ordering" |
 | `scripts/claims.sh`, `scripts/lib/claims.py` | Which open pull request claims which issue; the lowest number holds | [protocol](../../skills/merge-coordinator/references/protocol.md), "Issue claims" |
+| `scripts/lib/docs_only.py` | The docs-only freshness rule: whether a head that is behind the base is still fresh, read by `land.sh` step 3 and `queue-state.sh` when the config names `docsOnlyPathsFile` | [protocol](../../skills/merge-coordinator/references/protocol.md), "Step 3 — freshness" |
 | `scripts/deps-open.sh` | Lists open Dependabot pull requests, behind the Dependabot stop in ready and land | [protocol](../../skills/merge-coordinator/references/protocol.md), "Dependabot gate" |
 | `scripts/queue-cost.sh` | What a land cost in CI runs, printed after `--post-merge` | |
 | `scripts/lib/gh.sh` | The `gh` wrapper (`MC_GH`), config readers, and the shared reads every script uses | [lib/gh.sh](../../scripts/lib/gh.sh) |
@@ -31,7 +32,7 @@ Part of the [spec](../../SPEC.md). Starts at [commands/](../../commands/) (five 
 ## Talks to
 
 - **In:** a Claude Code session, through the slash commands; the [hooks](hooks.md) part runs `register.sh`, `overlap.sh`, `claims.sh` and `deps-open.sh`.
-- **Out:** GitHub through `gh`: pull requests, labels, comments, check runs and statuses, compare, update-branch, merge (squash, or `--auto` to a merge queue), workflow dispatch for `outOfQueueCi`, the CHANGELOG on the default branch for the release guard. `git` to read where it is (`git rev-parse`, `git worktree list`), and to write only in `register.sh` (an empty commit and a push of the session's own branch).
+- **Out:** GitHub through `gh`: pull requests, labels, comments, check runs and statuses, compare, update-branch, merge (squash, or `--auto` to a merge queue), workflow dispatch for `outOfQueueCi`, the CHANGELOG on the default branch for the release guard, and the `docsOnlyPathsFile` list on the default branch for step 3 and `/merge-status`. `git` to read where it is (`git rev-parse`, `git worktree list`), and to write only in `register.sh` (an empty commit and a push of the session's own branch).
 
 ## Owns
 

@@ -44,7 +44,7 @@ flowchart LR
 
 **One-off tools, not parts:** `scripts/vendor.sh` (makes a pinned copy in another repository, run by hand from the installed plugin) and `scripts/probe-live.sh` (read-only check of every API read against a real repository, run by hand).
 
-**Code layout:** `.claude-plugin/` the manifests; `hooks/hooks.json` the hook table; `commands/` and `skills/merge-coordinator/` what a session reads; `scripts/` every mechanism, with `scripts/lib/` shared by all of them (`gh.sh` the `gh` wrapper and config readers, `hook-repo.sh` and `cmd_target.py` which repository a hook call acts on, `claims.py` the issue claim rule, `fixture-gh.sh` the tests' stand-in `gh`); `scripts/test-*.sh` the offline suites; `*.example.*` at the top the files an adopting repository copies.
+**Code layout:** `.claude-plugin/` the manifests; `hooks/hooks.json` the hook table; `commands/` and `skills/merge-coordinator/` what a session reads; `scripts/` every mechanism, with `scripts/lib/` shared by all of them (`gh.sh` the `gh` wrapper and config readers, `hook-repo.sh` and `cmd_target.py` which repository a hook call acts on, `claims.py` the issue claim rule, `docs_only.py` the docs-only freshness rule, `fixture-gh.sh` the tests' stand-in `gh`); `scripts/test-*.sh` the offline suites; `*.example.*` at the top the files an adopting repository copies.
 
 ## Rules that must not break
 
