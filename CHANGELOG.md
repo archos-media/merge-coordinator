@@ -10,8 +10,10 @@ fails a pull request whose version has no section.
 
 - **Added:** `docsOnlyPathsFile`, an optional config key naming a docs list in
   the repository (one glob a line, `*` within a folder, `**` across). On
-  `serialized-claim`, a pull request behind the default branch only by files
-  on that list, none of which it changes itself, is still fresh: `land.sh`
+  `serialized-claim`, a pull request behind the default branch only by
+  Markdown files on that list, none of which it changes itself (renames count
+  under both names) and none sharing a hotspot with its own files, is still
+  fresh: `land.sh`
   lands it without a rebase and `/merge-status` shows it as
   `current (docs +N)`. The list is read from the default branch, and anything
   that cannot be read or may be cut short counts as stale. Without the key,

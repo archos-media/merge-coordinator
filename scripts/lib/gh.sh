@@ -356,7 +356,7 @@ mc_behind_by() {
 	mc_gh api "repos/$repo/compare/$base...$sha" --jq '.behind_by'
 }
 
-# mc_docs_only <head-sha> <pr files> — for a head that is behind: did the
+# mc_docs_only <head-sha> <pr> <pr files> — for a head that is behind: did the
 # default branch gain only docs since this head's merge base?
 #
 # Prints one line, and returns 0 whatever the answer:
@@ -365,14 +365,15 @@ mc_behind_by() {
 #   stale<TAB><reason>                  refuse it, and say why
 #
 # <pr files> is mc_pr_files' output for the pull request, which step 3 already
-# holds. The rule itself, and why the pull request's own files take part, is in
-# lib/docs_only.py.
+# holds. It lists new names only, so the old names of the files the pull
+# request renamed are read here and added: the rule needs both. The rule itself,
+# and why the pull request's own files take part, is in lib/docs_only.py.
 #
 # The list is read from the DEFAULT BRANCH, not from this checkout and not from
 # the pull request, so no branch can widen the list it is judged by. Every read
 # that fails answers stale with the reason: "could not look" is never fresh.
 mc_docs_only() {
-	local sha="$1" pr_files="$2" list repo base work answer
+	local sha="$1" pr="$2" pr_files="$3" list repo base work answer
 	list=$(mc_cfg_get_opt docsOnlyPathsFile "")
 	if [ -z "$list" ]; then
 		echo "off"
@@ -403,7 +404,21 @@ mc_docs_only() {
 		return 0
 	fi
 	printf '%s\n' "$pr_files" >"$work/pr"
-	if ! answer=$(mc_py "$MC_PLUGIN_ROOT/scripts/lib/docs_only.py" "$work/list" "$work/compare" "$work/pr"); then
+	if ! mc_gh api --paginate "repos/$repo/pulls/$pr/files" \
+		--jq '.[] | .previous_filename // empty' >>"$work/pr"; then
+		rm -rf "$work"
+		printf 'stale\tcould not read the old names of the files #%s renamed\n' "$pr"
+		return 0
+	fi
+	# The hotspot paths alone: the rule needs to know where two changes that
+	# share no file still serialize.
+	if ! mc_hotspots >"$work/spots.tsv"; then
+		rm -rf "$work"
+		printf 'stale\tcould not read the hotspots in the config\n'
+		return 0
+	fi
+	cut -f1 "$work/spots.tsv" >"$work/spots"
+	if ! answer=$(mc_py "$MC_PLUGIN_ROOT/scripts/lib/docs_only.py" "$work/list" "$work/compare" "$work/pr" "$work/spots"); then
 		answer=$'stale\tcould not read the docs list or the compare answer'
 	fi
 	rm -rf "$work"

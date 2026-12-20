@@ -434,7 +434,7 @@ EOF
 	docs="off"
 	docs_why=""
 	if [ "$backbone" != "github-merge-queue" ] && [ "$behind" != "0" ]; then
-		docs=$(mc_docs_only "$head_sha" "$files")
+		docs=$(mc_docs_only "$head_sha" "$pr" "$files")
 		case "$docs" in
 		stale$'\t'*) docs_why="
 	  Not docs only: ${docs#stale$'\t'}." ;;
@@ -479,12 +479,8 @@ EOF
 		esac
 	elif [ "$behind" != "0" ] && [ "${docs%%$'\t'*}" = "docs-only" ]; then
 		IFS=$'\t' read -r _ docs_count docs_first <<<"$docs"
-		if [ "$docs_count" = "0" ]; then
-			echo "       still fresh: what $base gained leaves no file different from this head's base."
-		else
-			echo "       still fresh: what $base gained changes only the docs list's paths"
-			echo "       ($docs_count: $docs_first), and this pull request changes none of them."
-		fi
+		echo "       still fresh: what $base gained changes only the docs list's paths"
+		echo "       ($docs_count: $docs_first), and this pull request changes none of them."
 	elif [ "$behind" != "0" ]; then
 		if [ -n "$spots" ] && [ "$update_branch" -eq 1 ]; then
 			mc_die "refusing --update-branch: this PR touches a hotspot above, and the

@@ -111,7 +111,7 @@ printf '  %-6s %-9s %-17s %-9s %-9s %-11s %s\n' "PR" "STATE" "$middle" "CHECKS" 
 docs_only_row() {
 	local files answer
 	files=$(mc_pr_files "$1" 2>/dev/null) || return 1
-	answer=$(mc_docs_only "$2" "$files" 2>/dev/null) || return 1
+	answer=$(mc_docs_only "$2" "$1" "$files" 2>/dev/null) || return 1
 	case "$answer" in
 	docs-only$'\t'*) return 0 ;;
 	esac

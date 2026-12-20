@@ -20,26 +20,48 @@ tree the merge would produce.
 The second half is not optional. When both sides changed the same file, the
 merge result in that file is one CI never saw, and a clean merge of two edits
 to one document is how an entry is lost without a conflict (the CHANGELOG
-hotspot is that case). Such a head is stale and gets the usual rebase.
+hotspot is that case). A rename counts on both sides: a file the pull request
+renamed is listed under its old name too, or git's rename detection would carry
+the base's edit into a file CI never saw. Such a head is stale and gets the
+usual rebase.
 
-FAILS CLOSED. An empty list, a compare that may be cut short, a pull request
-file list that may be cut short, or anything that cannot be parsed is stale,
-never docs-only.
+ONLY MARKDOWN COUNTS (.md, case aside), whatever a line reaches: a docs
+folder also holds the docs build's config and scripts, and a change there can
+change a check. A review tool and a CI docs lane that read the same list take
+only Markdown too, so the one list means the same thing to all three.
 
-Arguments: <docs list file> <compare JSON file> <pr files file>
+HOTSPOTS STILL SERIALIZE. When a path the base changed and one of the pull
+request's files fall in the same hotspot, the head is stale even though they
+share no file: a hotspot is where two changes that never touch the same line
+still merge wrong, and before this rule a head behind such a change was always
+sent back to rebase.
+
+FAILS CLOSED. An empty list, a line the matcher does not read, a compare that
+lists no file or may be cut short, a pull request file list that may be cut
+short, or anything that cannot be parsed is stale, never docs-only.
+
+Arguments: <docs list file> <compare JSON file> <pr files file> <hotspots file>
 
   docs list    the repository's list, as read from the default branch: one glob
-               a line, `#` starts a comment. `*` matches within one folder and
-               `**` across any number of them, as gitignore does. This is NOT
-               the hotspot dialect, where `*` crosses folders: the list is meant
-               to be the same file a review tool or a CI docs lane reads.
+               a line, `#` starts a comment. Each line matches a whole path from
+               the top of the repository. `*` matches within one folder and `**`
+               across any number of them (`**/*.md` reaches a file at the top
+               too). That is all it reads: unlike gitignore, `*.md` matches only
+               at the top and there is no `!`. A line starting with `!` answers
+               stale rather than being read as a path, because it was meant to
+               narrow the list and reading it any other way would widen it. This
+               is NOT the hotspot dialect, where `*` crosses folders.
   compare      {"count": N, "paths": [...]} from compare/<head>...<base>: the
                files the base changed since the merge base, each renamed file's
                old name included.
-  pr files     the pull request's files, one a line, as mc_pr_files prints them
-               (with its truncation sentinel when the list was cut short).
+  pr files     the pull request's files, one a line, old names of renamed files
+               included, with mc_pr_files' truncation sentinel when the list was
+               cut short.
+  hotspots     the config's hotspot paths, one a line, in the hotspot dialect:
+               a shell glob in which `*` crosses folders and `**` means `*`.
 """
 
+import fnmatch
 import json
 import re
 import sys
@@ -64,48 +86,68 @@ def glob_pattern(glob):
     return re.compile(out)
 
 
-def read_globs(text):
+def hotspot_match(pattern, path):
+    """The hotspot dialect, as mc_hotspot_match reads it: `**` folds to `*`, and `*` crosses folders."""
+    while "**" in pattern:
+        pattern = pattern.replace("**", "*")
+    return fnmatch.fnmatchcase(path, pattern)
+
+
+def read_lines(text):
+    """The list's lines that are globs: comments and blank lines left out."""
     lines = (line.strip() for line in text.splitlines())
-    return [glob_pattern(line) for line in lines if line and not line.startswith("#")]
+    return [line for line in lines if line and not line.startswith("#")]
 
 
-def decide(globs, compare, pr_files):
+def decide(lines, compare, pr_files, hotspots):
     """The answer line, without its newline."""
-    if not globs:
+    if not lines:
         return "stale\tthe docs list names no paths"
+    for line in lines:
+        if line.startswith("!"):
+            return "stale\tthe docs list has a line starting with ! (%s), which this rule does not read" % line
+    globs = [glob_pattern(line) for line in lines]
     count, paths = compare.get("count"), compare.get("paths")
     if not isinstance(count, int) or not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         return "stale\tGitHub's compare answer had no file list"
     if count >= COMPARE_FILE_CAP:
         return "stale\tthe default branch changed %d or more files, more than GitHub lists" % COMPARE_FILE_CAP
     if not paths:
-        # Behind, yet no file differs: the commits main gained changed nothing
-        # this head's tree lacks (an empty commit, or a change and its revert).
-        return "docs-only\t0\t"
+        # Behind, yet GitHub listed no file. The one fresh answer that would rest
+        # on nothing coming back, so it is not given: a rebase costs less than
+        # trusting an empty list.
+        return "stale\tGitHub listed no file the default branch changed"
     for path in paths:
         if not any(g.fullmatch(path) for g in globs):
             return "stale\tthe default branch changed %s, which is not in the docs list" % path
+        if not path.lower().endswith(".md"):
+            return "stale\tthe default branch changed %s, which is not Markdown" % path
     if TRUNCATED in pr_files:
         return "stale\tthis pull request changes more files than GitHub lists"
     shared = sorted(set(paths) & set(pr_files))
     if shared:
         return "stale\tthis pull request and the default branch both changed %s" % shared[0]
+    for spot in hotspots:
+        if any(hotspot_match(spot, p) for p in paths) and any(hotspot_match(spot, f) for f in pr_files):
+            return "stale\tthis pull request and the default branch both changed files in the hotspot %s" % spot
     unique = sorted(set(paths))
     return "docs-only\t%d\t%s" % (len(unique), " ".join(unique[:3]))
 
 
 def main(argv):
-    if len(argv) != 4:
-        sys.exit("usage: docs_only.py <docs list> <compare json> <pr files>")
+    if len(argv) != 5:
+        sys.exit("usage: docs_only.py <docs list> <compare json> <pr files> <hotspots>")
     with open(argv[1], encoding="utf-8") as fh:
-        globs = read_globs(fh.read())
+        lines = read_lines(fh.read())
     with open(argv[2], encoding="utf-8") as fh:
         compare = json.load(fh)
     if not isinstance(compare, dict):
         sys.exit("docs_only.py: the compare answer is not a JSON object")
     with open(argv[3], encoding="utf-8") as fh:
         pr_files = [line.strip() for line in fh.read().splitlines() if line.strip()]
-    print(decide(globs, compare, pr_files))
+    with open(argv[4], encoding="utf-8") as fh:
+        hotspots = [line.strip() for line in fh.read().splitlines() if line.strip()]
+    print(decide(lines, compare, pr_files, hotspots))
 
 
 if __name__ == "__main__":

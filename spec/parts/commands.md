@@ -32,7 +32,7 @@ Part of the [spec](../../SPEC.md). Starts at [commands/](../../commands/) (five 
 ## Talks to
 
 - **In:** a Claude Code session, through the slash commands; the [hooks](hooks.md) part runs `register.sh`, `overlap.sh`, `claims.sh` and `deps-open.sh`.
-- **Out:** GitHub through `gh`: pull requests, labels, comments, check runs and statuses, compare, update-branch, merge (squash, or `--auto` to a merge queue), workflow dispatch for `outOfQueueCi`, the CHANGELOG on the default branch for the release guard, and the `docsOnlyPathsFile` list on the default branch for step 3. `git` to read where it is (`git rev-parse`, `git worktree list`), and to write only in `register.sh` (an empty commit and a push of the session's own branch).
+- **Out:** GitHub through `gh`: pull requests, labels, comments, check runs and statuses, compare, update-branch, merge (squash, or `--auto` to a merge queue), workflow dispatch for `outOfQueueCi`, the CHANGELOG on the default branch for the release guard, and the `docsOnlyPathsFile` list on the default branch for step 3 and `/merge-status`. `git` to read where it is (`git rev-parse`, `git worktree list`), and to write only in `register.sh` (an empty commit and a push of the session's own branch).
 
 ## Owns
 
