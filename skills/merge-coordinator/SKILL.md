@@ -116,9 +116,10 @@ each one, what it refuses, and how to recover.
    that no longer exists, when the base changed what the pull request touches.
    Step 3 refuses this on `serialized-claim`. GitHub does not. A head behind
    only by changes to files the pull request does not change, with no hotspot
-   holding both a file the base changed and one the pull request changed, is
-   still fresh and lands as it is: the base gained nothing that shares ground
-   with it, the same test `ready.sh` and the notify step use. What that cannot
+   holding both a file the base changed and one the pull request changed, and
+   no `rule: alone` hotspot changed on either side, is still fresh and lands as
+   it is: the base gained nothing that shares ground with it, the same test
+   `ready.sh` uses. What that cannot
    see, a change in one file breaking code in another, is left to the CI run on
    the default branch after the land. **On `github-merge-queue` this is not a fault at all** — the queue
    rebuilds and retests against the real base, so step 3 refuses a *conflict*
