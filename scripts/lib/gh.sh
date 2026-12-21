@@ -412,14 +412,15 @@ mc_fresh_behind() {
 		printf 'stale\tcould not read the old names of the files #%s renamed\n' "$pr"
 		return 0
 	fi
-	# The hotspot paths alone: the rule needs to know where two changes that
-	# share no file still serialize.
+	# Each hotspot's path and rule: the rule needs to know where two changes
+	# that share no file still serialize, and which hotspots (rule: alone)
+	# entangle a change with everything.
 	if ! mc_hotspots >"$work/spots.tsv"; then
 		rm -rf "$work"
 		printf 'stale\tcould not read the hotspots in the config\n'
 		return 0
 	fi
-	cut -f1 "$work/spots.tsv" >"$work/spots"
+	cut -f1,2 "$work/spots.tsv" >"$work/spots"
 	if ! answer=$(mc_py "$MC_PLUGIN_ROOT/scripts/lib/freshness.py" "$work/compare" "$work/pr" "$work/spots" ${args[@]+"${args[@]}"}); then
 		answer=$'stale\tcould not read the compare answer or the docs list'
 	fi

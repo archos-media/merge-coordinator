@@ -110,9 +110,10 @@ Copy `config.example.json` to `.github/merge-coordinator.json` and edit it.
   folders, `#` for a comment). That is all it reads: `*.md` matches only at the
   top, and a `!` line is refused rather than read. A pull request behind the
   default branch only by Markdown (`.md`) files that match it is reported as
-  docs-only. It changes no answer: on `serialized-claim` any pull request the
-  default branch moved past without touching its files or its hotspots lands
-  without a rebase, list or no list. A review tool or a CI docs lane can read
+  docs-only. While it reads cleanly it changes no answer: on `serialized-claim`
+  any pull request the default branch moved past without touching its files or
+  its hotspots lands without a rebase, list or no list. A list that cannot be
+  read, names no paths or has a `!` line makes every behind head stale. A review tool or a CI docs lane can read
   the same file.
 - **`dependabot`** — optional. `/merge-deps` reads it when it reviews a
   Dependabot pull request. `fixups` names a command that must run when a file
@@ -196,8 +197,13 @@ landing it or closing it does.
 GitHub's merge queue is not available to every repository or plan. Without it,
 set `backbone: serialized-claim` and the guarantee narrows to:
 
-> the claim keeps anything else from landing while step 3 proves this head is
-> current and step 4 proves the named checks passed on it.
+> the claim keeps anything else from landing while step 3 proves the default
+> branch changed none of this head's files or hotspots since it was tested, and
+> step 4 proves the named checks passed on it.
+
+Keep a CI run on the default branch after each landing (a push trigger, or
+`outOfQueueCi`): file names cannot show a change in one file breaking code in
+another, and that run is what catches it.
 
 That covers the reported problem — a landing invalidating another session's
 green — but it does **not** cover the case a queue exists for: a merge that is
@@ -329,6 +335,7 @@ Then, and only then — do not trust a dry run. On a throwaway branch prefix:
    both must land without either invalidating the other.
 3. A branch touching a hotspot alongside another that touches the same hotspot
    but shares no file. `overlap.sh` must still serialize them.
-4. Land something underneath an open PR and confirm step 3 catches the staleness
-   instead of trusting the old green.
+4. Land a change to a file an open PR also changes, and confirm step 3 catches
+   the staleness instead of trusting the old green. Then land a change to a file
+   it does not touch, and confirm step 3 lets it through.
 5. Point step 4 at a **cancelled** run and confirm it reports failure.

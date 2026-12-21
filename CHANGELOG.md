@@ -10,8 +10,8 @@ fails a pull request whose version has no section.
 
 - **Changed:** on `serialized-claim`, a pull request the default branch has
   moved past is stale only when the default branch changed one of its files
-  (a file it renamed counts under both names) or a file in a hotspot it is in.
-  Otherwise `land.sh` lands it without a rebase, and `/merge-status` shows it
+  (a file it renamed counts under both names) or a file in a hotspot it is in,
+  or either side changed a file in a `rule: alone` hotspot. Otherwise `land.sh` lands it without a rebase, and `/merge-status` shows it
   as `current (+N)`. Before, any commit on the default branch made every other
   ready pull request rebase and run its CI again, though `ready.sh` had let
   them run side by side because they share no ground; with many landings a

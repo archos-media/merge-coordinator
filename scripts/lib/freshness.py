@@ -35,7 +35,13 @@ file CI never saw.
 HOTSPOTS STILL SERIALIZE. When a path the base changed and one of the pull
 request's files fall in the same hotspot, the head is stale even though they
 share no file: a hotspot is where two changes that never touch the same line
-still merge wrong.
+still merge wrong. A `rule: alone` hotspot entangles a change with everything,
+as overlap.sh orders it: when either side changed a file in one (a workflow
+edit changes what every other run means), the head is stale whatever the other
+side changed.
+
+AN EMPTY LIST IS STALE ON EITHER SIDE. A compare that lists no file, or a pull
+request that lists none, would make every change look unrelated.
 
 THE DOCS LIST ONLY NAMES THE CASE. When the config names a docs list and every
 path the base changed is listed Markdown, the answer is docs-only rather than
@@ -55,8 +61,10 @@ Arguments: <compare JSON file> <pr files file> <hotspots file> [<docs list file>
   pr files     the pull request's files, one a line, old names of renamed files
                included, with mc_pr_files' truncation sentinel when the list was
                cut short.
-  hotspots     the config's hotspot paths, one a line, in the hotspot dialect:
-               a shell glob in which `*` crosses folders and `**` means `*`.
+  hotspots     the config's hotspots, one `path<TAB>rule` a line. The path is
+               in the hotspot dialect: a shell glob in which `*` crosses folders
+               and `**` means `*`. A rule other than `serialize` reads as
+               `alone`, the stricter one.
   docs list    optional: the repository's list, as read from the default branch:
                one glob a line, `#` starts a comment. Each line matches a whole
                path from the top of the repository. `*` matches within one
@@ -128,17 +136,32 @@ def decide(compare, pr_files, hotspots, lines=None):
         # on nothing coming back, so it is not given: a rebase costs less than
         # trusting an empty list.
         return "stale\tGitHub listed no file the default branch changed"
+    if not pr_files:
+        # The same reasoning from the pull request's side: no file to compare
+        # would make every base change look unrelated.
+        return "stale\tGitHub listed no file this pull request changes"
     if TRUNCATED in pr_files:
         return "stale\tthis pull request changes more files than GitHub lists"
     shared = sorted(set(paths) & set(pr_files))
     if shared:
         return "stale\tthis pull request and the default branch both changed %s" % shared[0]
-    for spot in hotspots:
-        if any(hotspot_match(spot, p) for p in paths) and any(hotspot_match(spot, f) for f in pr_files):
+    for spot, rule in hotspots:
+        main_in = any(hotspot_match(spot, p) for p in paths)
+        pr_in = any(hotspot_match(spot, f) for f in pr_files)
+        if main_in and pr_in:
             return "stale\tthis pull request and the default branch both changed files in the hotspot %s" % spot
+        if rule == "alone" and (main_in or pr_in):
+            side = "the default branch" if main_in else "this pull request"
+            return "stale\t%s changed files in the hotspot %s, which lands alone" % (side, spot)
     unique = sorted(set(paths))
     kind = "docs-only" if lines is not None and all_listed_docs(lines, unique) else "unrelated"
     return "%s\t%d\t%s" % (kind, len(unique), " ".join(unique[:3]))
+
+
+def read_hotspot(line):
+    """One `path<TAB>rule` line. A rule this does not know reads as alone, the stricter one."""
+    path, _, rule = line.partition("\t")
+    return path, rule if rule == "serialize" else "alone"
 
 
 def read_list(path):
@@ -154,7 +177,7 @@ def main(argv):
     if not isinstance(compare, dict):
         sys.exit("freshness.py: the compare answer is not a JSON object")
     pr_files = read_list(argv[2])
-    hotspots = read_list(argv[3])
+    hotspots = [read_hotspot(line) for line in read_list(argv[3])]
     lines = None
     if len(argv) == 5:
         with open(argv[4], encoding="utf-8") as fh:

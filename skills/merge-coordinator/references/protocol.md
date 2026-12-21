@@ -69,7 +69,9 @@ A head that is behind is still fresh when the base changed, since its merge
 base (`compare/<head>...<base>`, a renamed file's old name included), none of
 the files the pull request changes (its own renames counted under both names),
 and no hotspot holds both a file the base changed and one the pull request
-changed: a hotspot serializes even when no file is shared. The merge then takes
+changed: a hotspot serializes even when no file is shared. A `rule: alone`
+hotspot is stale when either side changed a file in it, whatever the other side
+changed, as ordering treats it. The merge then takes
 every file of the pull request's exactly as CI tested it. This is the overlap
 `ready.sh` and step 7 already judge by, so a landing sends back only the pull
 requests it shares ground with, not every one that is open. Every doubt answers

@@ -4,7 +4,7 @@ How merge-coordinator is built: what it is, which parts run and how they connect
 
 ## Direction
 
-**A Claude Code plugin that orders concurrent pull requests, so that landing one never silently invalidates another session's green CI.** It is for repositories where several Claude Code sessions (or people) land pull requests on one default branch at once. It refuses a land on a green check that never saw the current base, works out which pull requests may land in parallel, and tells the pull requests a landing has invalidated, with the reason. It is open source under Apache-2.0; the scope is kept narrow on purpose: GitHub, Claude Code, the landing sequence and what it needs ([CONTRIBUTING](CONTRIBUTING.md)).
+**A Claude Code plugin that orders concurrent pull requests, so that landing one never silently invalidates another session's green CI.** It is for repositories where several Claude Code sessions (or people) land pull requests on one default branch at once. It refuses a land on a green check that never saw what the current base changed in the pull request's files or hotspots, works out which pull requests may land in parallel, and tells the pull requests a landing has invalidated, with the reason. It is open source under Apache-2.0; the scope is kept narrow on purpose: GitHub, Claude Code, the landing sequence and what it needs ([CONTRIBUTING](CONTRIBUTING.md)).
 
 ## Context
 

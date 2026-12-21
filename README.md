@@ -4,9 +4,9 @@
 ![Claude Code plugin](https://img.shields.io/badge/Claude_Code-plugin-d97757)
 
 **Several Claude Code sessions, one main branch.** merge-coordinator makes sure
-no pull request lands on a green check that never saw the `main` it is merging
-into, works out which pull requests may land in parallel, and tells the
-pull requests a landing has broken, with the reason.
+no pull request lands on a green check that never saw the changes `main` has
+made to its files since, works out which pull requests may land in parallel,
+and tells the pull requests a landing has broken, with the reason.
 
 [The problem](#the-problem) · [What it does](#what-it-does) · [Numbers](#in-numbers) ·
 [Who it is for](#who-it-is-for) · [Compared with](#how-it-compares) ·
@@ -88,9 +88,9 @@ flowchart TD
     s1 -- no --> x1["refused"]
     s1 -- yes --> s2{"2 · Claim<br/>take the landing label"}
     s2 -- "another PR holds it<br/>(no merge queue)" --> x2["refused: wait your turn"]
-    s2 -- yes --> s3{"3 · Freshness<br/>does N's head contain the current main?"}
-    s3 -- no --> x3["refused: rebase, let CI re-run"]
-    s3 -- yes --> s4{"4 · Verify<br/>every required check succeeded<br/>on this exact commit?"}
+    s2 -- yes --> s3{"3 · Freshness<br/>did main change N's files or hotspots<br/>since N was tested?"}
+    s3 -- yes --> x3["refused: rebase, let CI re-run"]
+    s3 -- no --> s4{"4 · Verify<br/>every required check succeeded<br/>on this exact commit?"}
     s4 -- "missing, running,<br/>cancelled or failed" --> x4["refused"]
     s4 -- yes --> s5["5 · Land<br/>hand to the merge queue, or squash"]
     s5 --> s6["6 · Release<br/>drop the claim, confirm the release heading survived"]

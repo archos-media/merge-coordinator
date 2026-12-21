@@ -61,7 +61,8 @@ cat >"$WORK/config.json" <<'JSON'
   "releaseGuard": { "changelog": "CHANGELOG.md", "headingFormat": "## [{tag}]" },
   "hotspots": [
     { "path": "CHANGELOG.md", "rule": "serialize", "action": "rebase by hand", "why": "clean merges lose entries" },
-    { "path": "*/migrations/**", "rule": "serialize", "action": "renumber", "why": "numbers are assigned at merge time" }
+    { "path": "*/migrations/**", "rule": "serialize", "action": "renumber", "why": "numbers are assigned at merge time" },
+    { "path": "ci/workflows/**", "rule": "alone", "action": "land alone", "why": "changes what every run means" }
   ]
 }
 JSON
@@ -399,6 +400,26 @@ expect_fail "main and the PR in one hotspot is stale" "both changed files in the
 gained '["web/app.ts"]' 1
 printf 'CHANGELOG.md\nauth/handler.go\n' >"$FIX/files7.txt"
 expect_ok "a hotspot main did not touch does not make it stale" "still fresh" "HOTSPOT CHANGELOG.md"
+
+# The other way round: main changed a hotspot the PR is not in.
+gained '["CHANGELOG.md", "web/app.ts"]' 2
+expect_ok "main in a hotspot this PR is not in does not make it stale" \
+	"still fresh" "(2: CHANGELOG.md web/app.ts) changes none of" "merged."
+
+# A rule: alone hotspot entangles a change with everything, on either side.
+gained '["web/app.ts"]' 1
+printf 'ci/workflows/test.yml\n' >"$FIX/files7.txt"
+expect_fail "a PR in an alone hotspot, behind any change, is stale" \
+	"this pull request changed files in the hotspot ci/workflows/**, which lands alone" "git rebase origin/main"
+not_called "a PR in an alone hotspot does not merge" "pr merge"
+gained '["ci/workflows/test.yml"]' 1
+expect_fail "main changed an alone hotspot, so a head behind it is stale" \
+	"the default branch changed files in the hotspot ci/workflows/**, which lands alone"
+
+# No file listed for the PR would make every change look unrelated.
+gained '["web/app.ts"]' 1
+printf '' >"$FIX/files7.txt"
+expect_fail "a PR with no files listed is stale" "GitHub listed no file this pull request changes"
 
 # The PR renamed the file main edited: the merge would carry main's edit into
 # a file CI never saw.
