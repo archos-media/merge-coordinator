@@ -4,7 +4,7 @@ How merge-coordinator is built: what it is, which parts run and how they connect
 
 ## Direction
 
-**A Claude Code plugin that orders concurrent pull requests, so that landing one never silently invalidates another session's green CI.** It is for repositories where several Claude Code sessions (or people) land pull requests on one default branch at once. It refuses a land on a green check that never saw the current base, works out which pull requests may land in parallel, and tells the pull requests a landing has invalidated, with the reason. It is open source under Apache-2.0; the scope is kept narrow on purpose: GitHub, Claude Code, the landing sequence and what it needs ([CONTRIBUTING](CONTRIBUTING.md)).
+**A Claude Code plugin that orders concurrent pull requests, so that landing one never silently invalidates another session's green CI.** It is for repositories where several Claude Code sessions (or people) land pull requests on one default branch at once. It refuses a land on a green check that never saw what the current base changed in the pull request's files or hotspots, works out which pull requests may land in parallel, and tells the pull requests a landing has invalidated, with the reason. It is open source under Apache-2.0; the scope is kept narrow on purpose: GitHub, Claude Code, the landing sequence and what it needs ([CONTRIBUTING](CONTRIBUTING.md)).
 
 ## Context
 
@@ -44,7 +44,7 @@ flowchart LR
 
 **One-off tools, not parts:** `scripts/vendor.sh` (makes a pinned copy in another repository, run by hand from the installed plugin) and `scripts/probe-live.sh` (read-only check of every API read against a real repository, run by hand).
 
-**Code layout:** `.claude-plugin/` the manifests; `hooks/hooks.json` the hook table; `commands/` and `skills/merge-coordinator/` what a session reads; `scripts/` every mechanism, with `scripts/lib/` shared by all of them (`gh.sh` the `gh` wrapper and config readers, `hook-repo.sh` and `cmd_target.py` which repository a hook call acts on, `claims.py` the issue claim rule, `docs_only.py` the docs-only freshness rule, `fixture-gh.sh` the tests' stand-in `gh`); `scripts/test-*.sh` the offline suites; `*.example.*` at the top the files an adopting repository copies.
+**Code layout:** `.claude-plugin/` the manifests; `hooks/hooks.json` the hook table; `commands/` and `skills/merge-coordinator/` what a session reads; `scripts/` every mechanism, with `scripts/lib/` shared by all of them (`gh.sh` the `gh` wrapper and config readers, `hook-repo.sh` and `cmd_target.py` which repository a hook call acts on, `claims.py` the issue claim rule, `freshness.py` the freshness rule for a head the base has moved past, `fixture-gh.sh` the tests' stand-in `gh`); `scripts/test-*.sh` the offline suites; `*.example.*` at the top the files an adopting repository copies.
 
 ## Rules that must not break
 
