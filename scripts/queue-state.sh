@@ -10,9 +10,10 @@
 # its green run was produced against a main that no longer exists. "behind N"
 # means exactly that: N commits have landed since this PR was tested, and its
 # green says nothing about the tree it would produce. A branch that is behind
-# and also conflicts reads CONFLICT instead. One that is behind only by docs the
-# repository listed (docsOnlyPathsFile) reads "current (docs +N)": land.sh
-# accepts it as it is.
+# and also conflicts reads CONFLICT instead. One that is behind only by changes
+# to files it does not touch, in no hotspot it is in, reads "current (+N)", or
+# "current (docs +N)" when all of them are docs the repository listed
+# (docsOnlyPathsFile): land.sh accepts either as it is (lib/freshness.py).
 #
 # On github-merge-queue it is MERGE. The queue rebuilds and retests against the
 # real base, so "behind N" is not a problem and reporting it as one is how every
@@ -47,8 +48,6 @@ backbone=$(mc_cfg_get backbone)
 landing_label=$(mc_cfg_get labels.landing)
 blocked_label=$(mc_cfg_get labels.blocked)
 rebase_label=$(mc_cfg_get labels.needsRebase)
-# Read once, so a repository with no docs list spends no call per row on it.
-docs_list=$(mc_cfg_get_opt docsOnlyPathsFile "")
 
 echo "merge-coordinator: open pull requests against $base   (backbone: $backbone)"
 echo
@@ -105,17 +104,18 @@ else
 fi
 printf '  %-6s %-9s %-17s %-9s %-9s %-11s %s\n' "PR" "STATE" "$middle" "CHECKS" "ISSUE" "SESSION" "TITLE"
 
-# docs_only_row <number> <head sha> — true when this behind head is still
-# fresh by the docs-only rule (lib/docs_only.py). Anything it could not read is
-# false, so the row keeps "behind N", which already stops a landing.
-docs_only_row() {
+# fresh_behind_row <number> <head sha> — prints this behind head's answer from
+# the freshness rule (lib/freshness.py): unrelated, docs-only or stale.
+# Anything it could not read prints stale, so the row keeps "behind N", which
+# already stops a landing.
+fresh_behind_row() {
 	local files answer
-	files=$(mc_pr_files "$1" 2>/dev/null) || return 1
-	answer=$(mc_docs_only "$2" "$1" "$files" 2>/dev/null) || return 1
-	case "$answer" in
-	docs-only$'\t'*) return 0 ;;
-	esac
-	return 1
+	files=$(mc_pr_files "$1" 2>/dev/null) || {
+		echo stale
+		return 0
+	}
+	answer=$(mc_fresh_behind "$2" "$1" "$files" 2>/dev/null) || answer=stale
+	echo "${answer%%$'\t'*}"
 }
 
 # all_checks_skipped <mc_require_checks output> — true when it reported at
@@ -181,28 +181,31 @@ while IFS=$'\t' read -r number title draft head labels; do
 			freshness="current"
 		elif [ "$behind" = "?" ]; then
 			freshness="UNKNOWN"
-		elif [ -n "$docs_list" ] && docs_only_row "$number" "$sha"; then
-			# The same answer land.sh's step 3 would give: the base gained
-			# only listed docs, none of them in this pull request, so it
-			# lands as it is. It shares no file with what the base gained,
-			# so it cannot conflict either, and the report does not ask.
-			freshness="current (docs +$behind)"
 		else
-			freshness="behind $behind"
-			# A branch that is behind may also conflict, and then GitHub runs
-			# no CI on it, so its last green stays on the page. "behind N"
-			# reads as "rebase and re-run"; CONFLICT says the rebase needs
-			# hands. A branch that is current cannot conflict, so only this
-			# case asks.
-			#
-			# Settled, with one retry: GitHub resets the answer to null when
-			# the base moves, and right after a landing is when this report
-			# is run. Still UNKNOWN keeps "behind N", which already stops a
-			# landing, and the footer names the pull request.
-			case "$(mc_mergeable_settled "$number" 2 2>/dev/null)" in
-			CONFLICTING) freshness="CONFLICT" ;;
-			CLEAN) ;;
-			*) unread="$unread #$number" ;;
+			# The same answer land.sh's step 3 would give. A fresh head lands
+			# as it is: it shares no file with what the base gained, so it
+			# cannot conflict either, and the report does not ask.
+			case "$(fresh_behind_row "$number" "$sha")" in
+			docs-only) freshness="current (docs +$behind)" ;;
+			unrelated) freshness="current (+$behind)" ;;
+			*)
+				freshness="behind $behind"
+				# A branch that is behind may also conflict, and then GitHub
+				# runs no CI on it, so its last green stays on the page.
+				# "behind N" reads as "rebase and re-run"; CONFLICT says the
+				# rebase needs hands. A fresh branch cannot conflict, so only
+				# this case asks.
+				#
+				# Settled, with one retry: GitHub resets the answer to null
+				# when the base moves, and right after a landing is when this
+				# report is run. Still UNKNOWN keeps "behind N", which already
+				# stops a landing, and the footer names the pull request.
+				case "$(mc_mergeable_settled "$number" 2 2>/dev/null)" in
+				CONFLICTING) freshness="CONFLICT" ;;
+				CLEAN) ;;
+				*) unread="$unread #$number" ;;
+				esac
+				;;
 			esac
 		fi
 	fi

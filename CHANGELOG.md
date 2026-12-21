@@ -6,6 +6,24 @@ here is `## [vN.N.N]`, the form this repository's own release guard looks for.
 The section under it is published as that tag's GitHub Release, and CI
 fails a pull request whose version has no section.
 
+## [v0.6.0]
+
+- **Changed:** on `serialized-claim`, a pull request the default branch has
+  moved past is stale only when the default branch changed one of its files
+  (a file it renamed counts under both names) or a file in a hotspot it is in.
+  Otherwise `land.sh` lands it without a rebase, and `/merge-status` shows it
+  as `current (+N)`. Before, any commit on the default branch made every other
+  ready pull request rebase and run its CI again, though `ready.sh` had let
+  them run side by side because they share no ground; with many landings a
+  day on a busy runner, most CI runs were those repeats. Anything that cannot
+  be read or may be cut short still counts as stale. What file names cannot
+  show, a change in one file breaking code in another, is caught by the CI run
+  on the default branch after the land; put such paths in a hotspot to order
+  them.
+- **Changed:** `docsOnlyPathsFile` now only names the case: a fresh head
+  behind only by listed Markdown reads `current (docs +N)`. A list that cannot
+  be read, names nothing or has a `!` line still answers stale.
+
 ## [v0.5.7]
 
 - **Added:** `docsOnlyPathsFile`, an optional config key naming a docs list in

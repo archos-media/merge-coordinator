@@ -63,25 +63,32 @@ Stuck claim: `land.sh <number> --release-claim`.
 
 ## Step 3 — freshness
 
-`compare/<base>...<head>` and refuse anything with `behind_by > 0`.
+`compare/<base>...<head>`. A head with `behind_by` 0 is fresh.
 
-One exception, when the config names a docs list (`docsOnlyPathsFile`): a head
-that is behind is still fresh when every file the base changed since its merge
-base (`compare/<head>...<base>`, a renamed file's old name included) matches
-the list and is Markdown (`.md`), the pull request changes none of those files
-(its own renames counted under both names), and no hotspot holds both a file
-the base changed and one the pull request changed: a hotspot serializes even
-when no file is shared. Each line matches a whole path: `*` within one folder,
-`**` across folders, nothing more. The adopter lists
-only paths whose change cannot change a required check, so the green result
-still describes the tree the merge would produce. The list is read from the
-base, never from the branch being judged, and every doubt answers stale: a list
-that cannot be read, names nothing or has a `!` line, a compare that lists no
-file or sits at GitHub's 300-file cap, a pull request file list cut short, any
-answer that cannot be parsed. A refusal
-says which. Without the exception, landing one docs change sends every other
-open pull request back through a rebase and a full CI run. `/merge-status`
-reads the same rule and shows such a head as `current (docs +N)`.
+A head that is behind is still fresh when the base changed, since its merge
+base (`compare/<head>...<base>`, a renamed file's old name included), none of
+the files the pull request changes (its own renames counted under both names),
+and no hotspot holds both a file the base changed and one the pull request
+changed: a hotspot serializes even when no file is shared. The merge then takes
+every file of the pull request's exactly as CI tested it. This is the overlap
+`ready.sh` and step 7 already judge by, so a landing sends back only the pull
+requests it shares ground with, not every one that is open. Every doubt answers
+stale: a compare that lists no file or sits at GitHub's 300-file cap, a pull
+request file list cut short, any answer that cannot be parsed. A refusal says
+which.
+
+What files cannot show: the base renames a function in a file the pull request
+does not touch, and the pull request calls it. Step 3 lets that head through;
+the CI run on the default branch after the land is what catches it. A path
+where that risk is real belongs in a hotspot, which orders every change under it.
+
+When the config names a docs list (`docsOnlyPathsFile`) and every file the base
+changed matches it and is Markdown (`.md`), a fresh head is reported as
+docs-only, so the reader is told why. Each line matches a whole path: `*` within
+one folder, `**` across folders, nothing more. The list is read from the base,
+never from the branch being judged; a list that cannot be read, names nothing
+or has a `!` line answers stale. `/merge-status` reads the same rule and shows a
+fresh head that is behind as `current (+N)`, or `current (docs +N)`.
 
 That is the `serialized-claim` rule. On `github-merge-queue` the queue tests
 the pull request against the real base, so staleness is not a fault there:

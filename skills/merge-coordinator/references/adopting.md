@@ -108,12 +108,12 @@ Copy `config.example.json` to `.github/merge-coordinator.json` and edit it.
   repository, read from the default branch, with one glob a line, each matched
   against the whole path from the top (`*` within one folder, `**` across
   folders, `#` for a comment). That is all it reads: `*.md` matches only at the
-  top, and a `!` line is refused rather than read. A pull request behind
-  the default branch only by Markdown (`.md`) files that match it, none of
-  which it changes itself and none sharing a hotspot with its own files, lands
-  without a rebase. List a path only when a change to it cannot
-  change a required check's result; a review tool or a CI docs lane can read
-  the same file. A file the pull request renamed counts under both names. Leave the key out and a head that is behind is always refused.
+  top, and a `!` line is refused rather than read. A pull request behind the
+  default branch only by Markdown (`.md`) files that match it is reported as
+  docs-only. It changes no answer: on `serialized-claim` any pull request the
+  default branch moved past without touching its files or its hotspots lands
+  without a rebase, list or no list. A review tool or a CI docs lane can read
+  the same file.
 - **`dependabot`** — optional. `/merge-deps` reads it when it reviews a
   Dependabot pull request. `fixups` names a command that must run when a file
   changes. `pairings` names two packages that must move together:

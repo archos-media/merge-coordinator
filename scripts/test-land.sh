@@ -95,6 +95,10 @@ JSON
 	printf '' >"$FIX/nobody.txt"
 	printf '0\n' >"$FIX/behind0.txt"
 	printf '3\n' >"$FIX/behind3.txt"
+	# What main changed since #7's merge base, read only when #7 is behind. By
+	# default it holds #7's own file (and a hotspot file), so a head that is
+	# behind is stale for a real overlap. A case that wants it fresh overrides it.
+	printf '{"count": 2, "paths": ["auth/handler.go", "CHANGELOG.md"]}\n' >"$FIX/compare-gained.json"
 	printf 'CI passed\tsuccess\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 	printf 'auth/handler.go\n' >"$FIX/files7.txt"
 	printf 'auth/handler.go\n' >"$FIX/files9.txt"
@@ -127,6 +131,7 @@ pr list --repo $REPO --state open --label merge:landing*	holders.txt
 pr edit 7 --repo $REPO --add-label*	EMPTY
 pr edit 7 --repo $REPO --remove-label*	EMPTY
 api repos/$REPO/compare/main...$SHA*	behind0.txt
+api repos/$REPO/compare/$SHA...main*	compare-gained.json
 api --paginate repos/$REPO/commits/$SHA/check-runs*	checks-ok.txt
 api repos/$REPO/commits/$SHA/status*	EMPTY
 api --paginate repos/$REPO/pulls/7/files*	files7.txt
@@ -336,7 +341,7 @@ reset_fixture
 override "api repos/$REPO/compare/main...$SHA*" behind3.txt
 expect_fail "a stale head is refused even though GitHub calls it mergeable" \
 	"3 commit(s) ahead" "says" "nothing about the tree it would produce" \
-	"git rebase origin/main"
+	"both changed auth/handler.go" "git rebase origin/main"
 called "a refused landing releases the claim" "remove-label"
 not_called "a refused landing does not merge" "pr merge"
 
@@ -359,22 +364,66 @@ expect_fail "--update-branch is allowed when no hotspot is involved" \
 called "update-branch was actually requested" "update-branch"
 LAND_ARGS=()
 
-# With no docs list in the config, a head that is behind is refused without a
-# single extra read: the rule below is off, not merely failing.
-reset_fixture
-override "api repos/$REPO/compare/main...$SHA*" behind3.txt
-expect_fail "with no docs list, behind is refused as before" "tested against an older main"
-not_called "with no docs list, nothing is read for it" "compare/$SHA...main"
-not_called "with no docs list, the list is not read either" "contents/"
-not_called "with no docs list, no rename is read" "previous_filename"
+# --------------------------------------------------------------------------
+# 3a. Freshness by overlap, with no docs list
+#
+# A head that is behind lands when main changed none of its files and nothing
+# in a hotspot it is in. Every other case is a refusal: a land.sh that let
+# every behind head through would pass the first case and none of the others.
+# --------------------------------------------------------------------------
+# gained <compare paths as a JSON array> <count> — main is 3 ahead of #7 and
+# changed those paths since the merge base.
+gained() {
+	reset_fixture
+	override "api repos/$REPO/compare/main...$SHA*" behind3.txt
+	printf '{"count": %s, "paths": %s}\n' "$2" "$1" >"$FIX/compare-gained.json"
+}
+
+gained '["web/app.ts", "api/feed.go"]' 2
+expect_ok "behind only by files it does not touch, it lands" \
+	"still fresh" "(2: api/feed.go web/app.ts) changes none of" "merged."
+called "what main changed is read" "compare/$SHA...main"
+called "the PR's renames are read by their old names" "pulls/7/files --jq .[] | .previous_filename // empty"
+not_called "with no docs list, no list is read" "contents/.github/docs-paths"
+
+gained '["web/app.ts", "auth/handler.go"]' 2
+expect_fail "one shared file makes it stale" "both changed auth/handler.go" "git rebase origin/main"
+not_called "a stale head does not merge" "pr merge"
+
+# A hotspot serializes with no shared file (*/migrations/** in the fixture).
+gained '["db/migrations/0042-a.sql"]' 1
+printf 'db/migrations/0042-b.sql\n' >"$FIX/files7.txt"
+expect_fail "main and the PR in one hotspot is stale" "both changed files in the hotspot */migrations/**"
+
+# A hotspot only the PR is in does not stop it: main changed nothing there.
+gained '["web/app.ts"]' 1
+printf 'CHANGELOG.md\nauth/handler.go\n' >"$FIX/files7.txt"
+expect_ok "a hotspot main did not touch does not make it stale" "still fresh" "HOTSPOT CHANGELOG.md"
+
+# The PR renamed the file main edited: the merge would carry main's edit into
+# a file CI never saw.
+gained '["docs/a.md"]' 1
+printf 'src/a.go\n' >"$FIX/files7.txt"
+printf 'docs/a.md\n' >"$FIX/renamed7.txt"
+override "api --paginate repos/$REPO/pulls/7/files --jq *previous_filename*" renamed7.txt
+expect_fail "a file this PR renamed away makes it stale" "both changed docs/a.md"
+
+gained '[]' 0
+expect_fail "behind with no file listed is stale" "GitHub listed no file the default branch changed"
+
+gained '["web/app.ts"]' 1
+override "api repos/$REPO/compare/$SHA...main*" FAIL
+expect_fail "an unreadable compare is stale" "could not read what main changed since this head"
 
 # --------------------------------------------------------------------------
 # 3b. Docs-only freshness (docsOnlyPathsFile)
 #
-# A head that is behind still lands when what main gained is only listed docs
-# that this PR does not touch. Most cases are refusals, each one way the rule
-# must answer stale: a land.sh that let every behind head through when the key
-# was set would pass the cases that land and none of the others.
+# With a docs list set, the overlap rule above still decides; the list only
+# names the case. A head behind only by listed Markdown lands as docs-only; one
+# behind by anything else it does not touch lands as unrelated; a shared file,
+# a shared hotspot, and every read that fails or may be cut short, is stale. A
+# broken list (unreadable, empty, a ! line) is stale too: a config error fails
+# closed.
 # --------------------------------------------------------------------------
 sed 's/"backbone": "serialized-claim",/"backbone": "serialized-claim", "docsOnlyPathsFile": ".github\/docs-paths",/' \
 	"$WORK/config.json" >"$WORK/config-docs.json"
@@ -401,7 +450,7 @@ MC_TEST_CONFIG="$WORK/config-docs.json"
 
 docs_fixture '["SPEC.md", "spec/parts/deep/page.md", "docs/guide.md"]' 3
 expect_ok "behind by listed docs only, it lands" \
-	"still fresh" "(3: SPEC.md docs/guide.md spec/parts/deep/page.md)" "merged."
+	"only the docs list's paths" "(3: SPEC.md docs/guide.md spec/parts/deep/page.md)" "merged."
 called "the docs list is read from the default branch" "contents/.github/docs-paths?ref=main"
 # The fixture does not apply --jq, so these pin the filters as written: the
 # old name of a file either side renamed must reach the rule.
@@ -413,29 +462,28 @@ docs_fixture '[]' 0
 expect_fail "behind with no file listed is stale" "GitHub listed no file the default branch changed"
 
 docs_fixture '["SPEC.md", "src/app.go"]' 2
-expect_fail "one path outside the list makes it stale" \
-	"tested against an older main" "src/app.go, which is not in the docs list" "git rebase origin/main"
-not_called "a stale docs check does not merge" "pr merge"
+expect_ok "one path outside the list, none of its own, still lands, not as docs-only" \
+	"still fresh" "(2: SPEC.md src/app.go) changes none of"
 
 # The list's dialect: `*` stays within one folder, unlike a hotspot's.
 docs_fixture '["docs/deeper/guide.md"]' 1
-expect_fail "a list star does not cross folders" "docs/deeper/guide.md, which is not in the docs list"
+expect_ok "a list star does not cross folders: not docs-only" "(1: docs/deeper/guide.md) changes none of"
 
 # A line matches the whole path, never a start of it.
 docs_fixture '["SPEC.md.go"]' 1
-expect_fail "a listed name does not match a longer one" "SPEC.md.go, which is not in the docs list"
+expect_ok "a listed name does not match a longer one: not docs-only" "(1: SPEC.md.go) changes none of"
 
 # A ** in the middle stands for whole folders, none included; at the start it
 # reaches a file at the top.
 docs_fixture '["docs/a.md", "docs/x/y/a.md"]' 2
 printf 'docs/**/a.md\n' >"$FIX/docs-paths.txt"
-expect_ok "a middle double star matches zero or more whole folders" "still fresh" "(2: docs/a.md docs/x/y/a.md)"
+expect_ok "a middle double star matches zero or more whole folders" "only the docs list's paths" "(2: docs/a.md docs/x/y/a.md)"
 docs_fixture '["docs/ba.md"]' 1
 printf 'docs/**/a.md\n' >"$FIX/docs-paths.txt"
-expect_fail "a middle double star matches whole folders only" "docs/ba.md, which is not in the docs list"
+expect_ok "a middle double star matches whole folders only: not docs-only" "(1: docs/ba.md) changes none of"
 docs_fixture '["README.md", "guide/deep/x.md"]' 2
 printf '**/*.md\n' >"$FIX/docs-paths.txt"
-expect_ok "a leading double star also matches a file at the top" "still fresh" "(2: README.md guide/deep/x.md)"
+expect_ok "a leading double star also matches a file at the top" "only the docs list's paths" "(2: README.md guide/deep/x.md)"
 
 # A ! line was meant to narrow the list. Read as a path it would match nothing
 # and leave the wider line in force, so it is refused instead.
@@ -447,10 +495,10 @@ expect_fail "a ! line in the list is stale, not read as a path" "line starting w
 # docs build's config. The suffix is read case aside.
 docs_fixture '["docs/conf.py"]' 1
 printf 'docs/**\n' >"$FIX/docs-paths.txt"
-expect_fail "a listed path that is not Markdown is stale" "docs/conf.py, which is not Markdown"
+expect_ok "a listed path that is not Markdown is not docs-only" "(1: docs/conf.py) changes none of"
 docs_fixture '["docs/README.MD"]' 1
 printf 'docs/**\n' >"$FIX/docs-paths.txt"
-expect_ok "a .MD file counts as Markdown" "still fresh" "(1: docs/README.MD)"
+expect_ok "a .MD file counts as Markdown" "only the docs list's paths" "(1: docs/README.MD)"
 
 # Hotspots still serialize: main and this PR changed different files in the
 # same hotspot (*/migrations/** in the fixture config), so it is stale.
@@ -500,7 +548,7 @@ expect_fail "an unreadable compare is stale" "could not read what main changed s
 
 docs_fixture '["SPEC.md"]' 1
 printf '[1, 2]\n' >"$FIX/compare-docs.json"
-expect_fail "a compare answer of the wrong shape is stale" "could not read the docs list or the compare answer"
+expect_fail "a compare answer of the wrong shape is stale" "could not read the compare answer or the docs list"
 
 docs_fixture '["SPEC.md"]' 1
 printf '{"count": 1}\n' >"$FIX/compare-docs.json"

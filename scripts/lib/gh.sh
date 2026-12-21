@@ -356,46 +356,48 @@ mc_behind_by() {
 	mc_gh api "repos/$repo/compare/$base...$sha" --jq '.behind_by'
 }
 
-# mc_docs_only <head-sha> <pr> <pr files> — for a head that is behind: did the
-# default branch gain only docs since this head's merge base?
+# mc_fresh_behind <head-sha> <pr> <pr files> — for a head that is behind: did
+# the default branch change nothing this pull request touches since its merge
+# base, no file of its own and nothing in a hotspot it shares?
 #
 # Prints one line, and returns 0 whatever the answer:
-#   off                                 the config names no docs list
-#   docs-only<TAB><paths><TAB><first 3> fresh: the green result still holds
+#   unrelated<TAB><paths><TAB><first 3> fresh: the green result still holds
+#   docs-only<TAB><paths><TAB><first 3> fresh, and main changed only listed docs
 #   stale<TAB><reason>                  refuse it, and say why
 #
 # <pr files> is mc_pr_files' output for the pull request, which step 3 already
 # holds. It lists new names only, so the old names of the files the pull
 # request renamed are read here and added: the rule needs both. The rule itself,
-# and why the pull request's own files take part, is in lib/docs_only.py.
+# and what it does not see, is in lib/freshness.py.
 #
-# The list is read from the DEFAULT BRANCH, not from this checkout and not from
-# the pull request, so no branch can widen the list it is judged by. Every read
-# that fails answers stale with the reason: "could not look" is never fresh.
-mc_docs_only() {
+# The docs list, when the config names one, is read from the DEFAULT BRANCH,
+# not from this checkout and not from the pull request, so no branch can change
+# the list it is judged by. Every read that fails answers stale with the
+# reason: "could not look" is never fresh.
+mc_fresh_behind() {
 	local sha="$1" pr="$2" pr_files="$3" list repo base work answer
+	local args=()
 	list=$(mc_cfg_get_opt docsOnlyPathsFile "")
-	if [ -z "$list" ]; then
-		echo "off"
-		return 0
-	fi
 	repo=$(mc_repo)
 	base=$(mc_cfg_get defaultBranch)
 	work=$(mktemp -d) || {
 		printf 'stale\tcould not make a temporary folder\n'
 		return 0
 	}
-	# Raw, not the base64 JSON, for the reason given at the release guard in
-	# land.sh: the JSON form stops embedding content above 1 MiB.
-	if ! mc_gh api "repos/$repo/contents/$list?ref=$base" \
-		-H "Accept: application/vnd.github.raw" >"$work/list"; then
-		rm -rf "$work"
-		printf 'stale\tcould not read the docs list %s on %s\n' "$list" "$base"
-		return 0
+	if [ -n "$list" ]; then
+		# Raw, not the base64 JSON, for the reason given at the release guard
+		# in land.sh: the JSON form stops embedding content above 1 MiB.
+		if ! mc_gh api "repos/$repo/contents/$list?ref=$base" \
+			-H "Accept: application/vnd.github.raw" >"$work/list"; then
+			rm -rf "$work"
+			printf 'stale\tcould not read the docs list %s on %s\n' "$list" "$base"
+			return 0
+		fi
+		args=("$work/list")
 	fi
 	# head...base: the files the base changed since the merge base. The old
-	# name of a renamed file counts too: a code file renamed into a docs folder
-	# is still a code file gone.
+	# name of a renamed file counts too: a file renamed away is still a file
+	# the base changed.
 	if ! mc_gh api "repos/$repo/compare/$sha...$base" \
 		--jq '{count: (.files | length), paths: [.files[] | .filename, (.previous_filename // empty)]}' \
 		>"$work/compare"; then
@@ -418,13 +420,13 @@ mc_docs_only() {
 		return 0
 	fi
 	cut -f1 "$work/spots.tsv" >"$work/spots"
-	if ! answer=$(mc_py "$MC_PLUGIN_ROOT/scripts/lib/docs_only.py" "$work/list" "$work/compare" "$work/pr" "$work/spots"); then
-		answer=$'stale\tcould not read the docs list or the compare answer'
+	if ! answer=$(mc_py "$MC_PLUGIN_ROOT/scripts/lib/freshness.py" "$work/compare" "$work/pr" "$work/spots" ${args[@]+"${args[@]}"}); then
+		answer=$'stale\tcould not read the compare answer or the docs list'
 	fi
 	rm -rf "$work"
 	case "$answer" in
-	docs-only$'\t'* | stale$'\t'*) printf '%s\n' "$answer" ;;
-	*) printf 'stale\tthe docs-only check gave no answer\n' ;;
+	unrelated$'\t'* | docs-only$'\t'* | stale$'\t'*) printf '%s\n' "$answer" ;;
+	*) printf 'stale\tthe freshness check gave no answer\n' ;;
 	esac
 }
 

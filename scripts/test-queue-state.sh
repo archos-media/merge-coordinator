@@ -575,8 +575,8 @@ case "$(cat "$FIX/calls.log")" in
 esac
 
 docs_case '["SPEC.md", "src/other.go"]' 2
-expect_row "behind by a path outside the list stays behind 3" 10 "behind 3"
-row_lacks "behind by a path outside the list is not called current" 10 "current"
+expect_row "behind by a path outside the list, none of its own, reads current (+3)" 10 "current (+3)"
+row_lacks "behind by a path outside the list is not called docs" 10 "docs"
 
 docs_case '["SPEC.md", "src/app.go"]' 2
 printf 'SPEC.md\nsrc/**\n' >"$FIX/docs-paths.txt"
@@ -594,20 +594,28 @@ cat "$FIX/routes" >>"$FIX/routes.new"
 mv "$FIX/routes.new" "$FIX/routes"
 expect_row "an unreadable PR file list keeps behind 3" 10 "behind 3"
 
-# No key: the row is read exactly as before, with no call spent on the rule.
+# No key: the freshness rule still runs. Behind only by files #10 does not
+# change reads current; behind by one of its own stays behind.
 MC_TEST_CONFIG=""
-docs_case '["SPEC.md"]' 1
-expect_row "with no docs list, behind by docs still reads behind 3" 10 "behind 3"
+docs_case '["SPEC.md", "src/other.go"]' 2
+expect_row "with no docs list, behind by files it does not touch reads current (+3)" 10 "current (+3)"
 case "$(cat "$FIX/calls.log")" in
-*"pulls/10/files"* | *"docs-paths"*)
-	echo "FAIL: with no docs list, the report still read for the rule"
+*"contents/.github/docs-paths"*)
+	echo "FAIL: with no docs list, a docs list was read"
 	fail=$((fail + 1))
 	;;
 *)
-	echo "ok: with no docs list, nothing is read for the rule"
+	echo "ok: with no docs list, no docs list is read"
 	pass=$((pass + 1))
 	;;
 esac
+docs_case '["src/other.go", "src/app.go"]' 2
+expect_row "with no docs list, behind by one of its own files stays behind 3" 10 "behind 3"
+docs_case '["SPEC.md"]' 1
+printf 'api repos/%s/compare/sha10...main*\tFAIL\n' "$REPO" >"$FIX/routes.new"
+cat "$FIX/routes" >>"$FIX/routes.new"
+mv "$FIX/routes.new" "$FIX/routes"
+expect_row "with no docs list, an unreadable compare keeps behind 3" 10 "behind 3"
 
 echo
 echo "test-queue-state: $pass passed, $fail failed"
