@@ -92,7 +92,7 @@ read_run() {
 	local line
 	line=$(mc_ci_run "$sha" "$1") || mc_die "could not read the runs of $1 on ${sha:0:8}, so CI was not requested."
 	run_id=${line%%$'\t'*}
-	phase=$(mc_ci_phase "$line" "$pr")
+	phase=$(mc_ci_phase "$line" "$pr") || mc_die "could not read who opened #$pr, so CI was not requested."
 }
 
 todo=""

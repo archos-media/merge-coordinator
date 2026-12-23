@@ -1170,12 +1170,13 @@ mc_ci_run() {
 #   first        the push's own short run, not finished yet
 #   unrequested  the push's own short run, finished: nobody asked for CI yet
 #   red          it was requested and did not pass
+# Fails when it could not tell.
 #
 # On a pull request Dependabot OPENED, CI starts by itself whoever pushed last,
 # so a first attempt there is a real run. That is the workflow's own rule, and
 # the pull request is read only when the answer turns on it.
 mc_ci_phase() {
-	local id status conclusion attempt requested=1
+	local id status conclusion attempt repo author requested=1
 	IFS=$'\t' read -r id status conclusion attempt <<<"$1"
 	if [ -z "$id" ]; then
 		echo none
@@ -1185,7 +1186,11 @@ mc_ci_phase() {
 		echo green
 		return 0
 	fi
-	if [ "$attempt" = 1 ] && ! mc_is_dependabot_pr "$2"; then requested=0; fi
+	if [ "$attempt" = 1 ]; then
+		repo=$(mc_repo) || return 1
+		author=$(mc_gh api "repos/$repo/pulls/$2" --jq '.user.login' 2>/dev/null) || return 1
+		[ "$author" = "dependabot[bot]" ] || requested=0
+	fi
 	case "$status,$requested" in
 	completed,1) echo red ;;
 	completed,0) echo unrequested ;;
@@ -1194,21 +1199,40 @@ mc_ci_phase() {
 	esac
 }
 
-# mc_ci_unrequested <sha> <pr> — 0 when a workflow that waits to be asked has not
-# been, on this head: its red check says nothing failed, because nothing ran.
-# Needs mc_ci_config first. "Could not look" is not 0.
+# mc_ci_unrequested <sha> <pr> <mc_require_checks output> — 0 when every required
+# check that is not ok on this head is a job of a run nobody has asked for:
+# nothing failed, because nothing ran. A check from anywhere else (the issue
+# claim, say) that failed or is missing is a real refusal, and makes it 1. So
+# does anything that could not be read. Needs mc_ci_config first.
 mc_ci_unrequested() {
-	local workflow run
+	local workflow run phase repo jobs="" name bad
 	[ "$MC_CI_START" = request ] || return 1
+	repo=$(mc_repo) || return 1
 	while IFS= read -r workflow; do
 		run=$(mc_ci_run "$1" "$workflow") || return 1
-		case "$(mc_ci_phase "$run" "$2")" in
-		first | unrequested) return 0 ;;
+		phase=$(mc_ci_phase "$run" "$2") || return 1
+		case "$phase" in
+		first | unrequested)
+			jobs="$jobs
+$(mc_gh api "repos/$repo/actions/runs/${run%%$'\t'*}/jobs?per_page=100" --jq '.jobs[].name' 2>/dev/null)
+" || return 1
+			;;
 		esac
 	done <<EOF
 $MC_CI_WORKFLOWS
 EOF
-	return 1
+	bad=$(printf '%s\n' "$3" | sed -nE 's/^  (MISSING|RUNNING|CANCELLED|SKIPPED|FAILED) +(.*) — .*/\2/p')
+	[ -n "$bad" ] || return 1
+	while IFS= read -r name; do
+		case "$jobs" in
+		*"
+$name
+"*) ;;
+		*) return 1 ;;
+		esac
+	done <<EOF
+$bad
+EOF
 }
 
 # mc_describe_ahead <number> — one line on where a pull request ahead of this one
@@ -1218,7 +1242,7 @@ EOF
 # that is green and idle, an idle Dependabot branch, and one that merged seconds
 # ago. The refusal used to name bare numbers, so every session looked each one
 # up by hand before it could tell a live blocker from a stale one. This line
-# is that lookup. It reports; it does not decide.
+# is that lookup. It reports; it does not decide. Needs mc_ci_config first.
 mc_describe_ahead() {
 	local n="$1" repo owner name row state queued updated author head run run_status run_result who
 	repo=$(mc_repo)
@@ -1245,7 +1269,7 @@ EOF
 		# The newest CI run on the head commit, by run id. NOT a check rollup
 		# by name: a PR just marked ready still carries its draft's skipped
 		# twin under the same check names, and that reads as finished.
-		run=$(mc_gh api "repos/$repo/actions/workflows/$(mc_cfg_get ciWorkflow)/runs" \
+		run=$(mc_gh api "repos/$repo/actions/workflows/$MC_CI_WORKFLOW/runs" \
 			-X GET -f head_sha="$head" -f event=pull_request \
 			--jq '.workflow_runs | if length == 0 then "none," else (max_by(.id) | [.status, (.conclusion // "")] | join(",")) end' \
 			2>/dev/null) || run=""

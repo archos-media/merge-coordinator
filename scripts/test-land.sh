@@ -621,8 +621,22 @@ reset_fixture
 printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
 override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
+printf 'alice\n' >"$FIX/author.txt"
+printf 'CI passed\n' >"$FIX/jobs.txt"
+override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
+override "api repos/$REPO/actions/runs/1/jobs*" jobs.txt
 expect_fail "on request, an unrequested head names the command" \
 	"FAILED   CI passed" "CI has not been requested on this head" "request-ci.sh 7"
+
+# The same head, and gitleaks (no job of that run) failed as well.
+printf 'CI passed\tfailure\ngitleaks\tfailure\n' >"$FIX/checks-ok.txt"
+status=0
+out=$(land 7) || status=$?
+if [ "$status" -ne 0 ] && contains "$out" "FAILED   gitleaks" && ! contains "$out" "has not been requested"; then
+	echo "ok: on request, another check's failure is not called unrequested"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, another check's failure is not called unrequested (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
 
 reset_fixture
 printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
@@ -651,8 +665,10 @@ reset_fixture
 printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
 override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
-sed 's/^{/{"user":{"type":"Bot","login":"dependabot[bot]"},/' "$FIX/pr.json" >"$FIX/pr-bot.json"
-override "api repos/$REPO/pulls/7" pr-bot.json
+printf 'dependabot[bot]\n' >"$FIX/author.txt"
+printf '4\n' >"$FIX/ran.txt"
+override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
+override "api repos/$REPO/actions/runs/1/jobs*" ran.txt
 set +e
 out=$(land 7)
 status=$?
@@ -697,6 +713,8 @@ setup_update() {
 	override "api repos/$REPO/pulls/7 --jq \\[.state, (.draft*" prrow.txt
 	override "api repos/$REPO/actions/workflows/ci.yml/runs *head_sha=newhead999*" run.txt
 	override "api --method POST repos/$REPO/actions/runs/77/rerun" EMPTY
+	printf 'alice\n' >"$FIX/author.txt"
+	override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
 }
 # update <args...> — sets $out and $status. The pull request's branch is "work",
 # which no checkout of these tests is on.

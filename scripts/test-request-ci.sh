@@ -68,8 +68,8 @@ setup() {
 	line running 501 queued - 2
 	line green 501 completed success 2
 	line red 501 completed failure 2
-	printf '{"user":{"type":"User","login":"alice"}}\n' >"$FIX/author"
-	printf '%s\n' '{"user":{"type":"Bot","login":"dependabot[bot]"}}' >"$FIX/bot"
+	printf 'alice\n' >"$FIX/author"
+	printf 'dependabot[bot]\n' >"$FIX/bot"
 	line scan 502 completed failure 1
 	printf 'null\n' >"$FIX/unknown"
 	printf 'false\n' >"$FIX/conflict"
@@ -80,8 +80,8 @@ setup() {
 	printf '7\n' >"$FIX/number"
 	cat >"$FIX/routes" <<EOF
 api repos/example/repo/pulls/7 --jq .mergeable${TAB}clean
+api repos/example/repo/pulls/7 --jq .user.login${TAB}author
 api repos/example/repo/pulls/7 --jq*${TAB}pr
-api repos/example/repo/pulls/7${TAB}author
 api repos/example/repo/actions/workflows/ci.yml/runs *head_sha=abcdef1234*${TAB}${1:-asleep}
 api repos/example/repo/actions/workflows/scan.yml/runs *${TAB}scan
 api --method POST repos/example/repo/actions/runs/*/rerun${TAB}EMPTY
@@ -226,9 +226,14 @@ idle "a green head is not requested again" "already green"
 # Whoever pushed last: the workflow goes by who OPENED the pull request, so a
 # person's push to Dependabot's branch starts real CI on the first attempt.
 setup first
-first_route "api repos/example/repo/pulls/7" bot
+first_route "api repos/example/repo/pulls/7 --jq .user.login" bot
 run request-ci.sh 7
 idle "a first attempt on a Dependabot pull request is real CI" "already running"
+
+setup first
+first_route "api repos/example/repo/pulls/7 --jq .user.login" FAIL
+run request-ci.sh 7
+refuses "an author that cannot be read is not 'not Dependabot'" "could not read who opened #7"
 
 setup first
 run request-ci.sh 7

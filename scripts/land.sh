@@ -122,7 +122,7 @@ say_if_nothing_ran() {
 	local run id ran
 	mc_ci_config || return 0
 	[ "$MC_CI_START" = request ] || return 0
-	if mc_ci_unrequested "$head_sha" "$pr"; then
+	if mc_ci_unrequested "$head_sha" "$pr" "$1"; then
 		echo "       CI has not been requested on this head, so nothing ran. Request it with"
 		echo "       request-ci.sh $pr, and land when it is green."
 		return 0
@@ -581,8 +581,10 @@ EOF
 	step "4/7 verify"
 	echo "       reading required checks on $head_sha:"
 
-	if ! mc_require_checks "$head_sha"; then
-		say_if_nothing_ran
+	checks=$(mc_require_checks "$head_sha") && checks_ok=1 || checks_ok=0
+	printf '%s\n' "$checks"
+	if [ "$checks_ok" -ne 1 ]; then
+		say_if_nothing_ran "$checks"
 		mc_die "not landing. A check that is missing, running, cancelled or failed is
 	  not a pass. Note that a run cancelled by a later push reports success to
 	  'gh run watch --exit-status' — that is why this reads conclusions directly."

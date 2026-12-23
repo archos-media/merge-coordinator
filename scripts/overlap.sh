@@ -685,11 +685,12 @@ mc_ci_config || exit 3
 if [ "$MC_CI_START" = request ]; then
 	kept=""
 	for n in $ahead; do
-		if ! sha=$(mc_pr_head_sha "$n") || ! run=$(mc_ci_run "$sha" "$MC_CI_WORKFLOW"); then
+		if ! sha=$(mc_pr_head_sha "$n") || ! run=$(mc_ci_run "$sha" "$MC_CI_WORKFLOW") ||
+			! phase=$(mc_ci_phase "$run" "$n"); then
 			echo "merge-coordinator: could not read whether #$n has its CI running. Nothing was decided." >&2
 			exit 3
 		fi
-		case "$(mc_ci_phase "$run" "$n")" in
+		case "$phase" in
 		green | running) kept="$kept$n
 " ;;
 		esac

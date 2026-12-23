@@ -625,8 +625,8 @@ sed 's/"ciStart": "ready"/"ciStart": "request"/' "$WORK/config.json" >"$WORK/con
 mkdir -p "$WORK/reqfix"
 : >"$WORK/reqfix/routes"
 : >"$WORK/reqfix/run96"
-printf 'api repos/example/repo/pulls/95\tbot\n' >>"$WORK/reqfix/routes"
-printf '%s\n' '{"user":{"type":"Bot","login":"dependabot[bot]"}}' >"$WORK/reqfix/bot"
+printf 'api repos/example/repo/pulls/95 --jq .user.login\tbot\n' >>"$WORK/reqfix/routes"
+printf 'dependabot[bot]\n' >"$WORK/reqfix/bot"
 for n in 90 91 92 93 94 95 96; do
 	printf 'sha%s\n' "$n" >"$WORK/reqfix/sha$n"
 	printf 'api repos/example/repo/pulls/%s --jq*\tsha%s\n' "$n" "$n" >>"$WORK/reqfix/routes"
@@ -650,7 +650,7 @@ if [ "$status" -eq 1 ] && [ "$out" = "92 93 95" ]; then
 else
 	echo "FAIL: on request, only a running or green pull request is ahead (status $status: '$out')"; fail=$((fail + 1))
 fi
-sed -i '/pulls\/95\tbot$/d' "$WORK/reqfix/routes"
+sed -i '/login\tbot$/d' "$WORK/reqfix/routes"
 for n in 92 93 95; do cp "$WORK/reqfix/run90" "$WORK/reqfix/run$n"; done
 request_ahead
 if [ "$status" -eq 0 ] && [ -z "$out" ]; then
@@ -658,6 +658,16 @@ if [ "$status" -eq 0 ] && [ -z "$out" ]; then
 else
 	echo "FAIL: on request, pull requests nobody asked CI for hold up nobody (status $status: '$out')"; fail=$((fail + 1))
 fi
+printf 'api repos/example/repo/pulls/92 --jq .user.login\tFAIL\n' | cat - "$WORK/reqfix/routes" >"$WORK/reqfix/routes.new"
+cp "$WORK/reqfix/routes" "$WORK/reqfix/routes.kept"
+mv "$WORK/reqfix/routes.new" "$WORK/reqfix/routes"
+request_ahead
+if [ "$status" -eq 3 ] && [ -z "$out" ]; then
+	echo "ok: on request, an author that cannot be read is 'could not tell'"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, an author that cannot be read is 'could not tell' (status $status: '$out')"; fail=$((fail + 1))
+fi
+mv "$WORK/reqfix/routes.kept" "$WORK/reqfix/routes"
 sed 's/run92$/FAIL/' "$WORK/reqfix/routes" >"$WORK/reqfix/routes.new"
 mv "$WORK/reqfix/routes.new" "$WORK/reqfix/routes"
 request_ahead

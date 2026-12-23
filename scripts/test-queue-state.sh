@@ -342,7 +342,9 @@ request_case() { # <draft> <run line>
 	printf '10\tA change\t%s\twork-10\t\n' "$1" >"$FIX/openprs.txt"
 	printf 'CI passed\tfailure\n' >"$FIX/checks-ok.txt"
 	printf "$2" >"$FIX/run.txt"
+	printf 'What to test\nCI passed\n' >"$FIX/jobs.txt"
 	printf 'api repos/%s/actions/workflows/ci.yml/runs *\trun.txt\n' "$REPO" >>"$FIX/routes"
+	printf 'api repos/%s/actions/runs/1/jobs*\tjobs.txt\n' "$REPO" >>"$FIX/routes"
 }
 MC_TEST_CONFIG="$WORK/config-request.json"
 request_case true '1\tcompleted\tfailure\t1\n'
@@ -352,6 +354,12 @@ run "on request, an unrequested ready PR reads no CI" "no CI"
 run_absent "and is not called a failure" "FAILED"
 request_case false '1\tcompleted\tfailure\t2\n'
 run "on request, a requested run that failed stays FAILED" "FAILED"
+# A required check from another workflow is judged whoever asked for CI.
+sed 's/"requiredChecks": \[/"requiredChecks": ["issue claim", /' "$WORK/config-request.json" >"$WORK/config-claim.json"
+MC_TEST_CONFIG="$WORK/config-claim.json"
+request_case false '1\tcompleted\tfailure\t1\n'
+printf 'CI passed\tfailure\nissue claim\tfailure\n' >"$FIX/checks-ok.txt"
+run "on request, another check's failure is not hidden" "FAILED"
 MC_TEST_CONFIG=""
 
 # The other half, and the reason this is not simply "ignore skipped": a READY

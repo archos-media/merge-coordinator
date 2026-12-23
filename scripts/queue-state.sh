@@ -253,7 +253,7 @@ while IFS=$'\t' read -r number title draft head labels; do
 		# Where CI starts on request, a head nobody asked CI for has a red
 		# check, draft or not. Nothing failed: nothing ran. A state that could
 		# not be read keeps the verdict above.
-		elif ci_starts_on_request && mc_ci_unrequested "$sha" "$number"; then
+		elif ci_starts_on_request && mc_ci_unrequested "$sha" "$number" "$checks"; then
 			verdict="no CI"
 		fi
 	fi
