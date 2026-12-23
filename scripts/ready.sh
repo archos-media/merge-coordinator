@@ -62,8 +62,8 @@ for arg in "$@"; do
 	esac
 done
 
-mode=$(mc_ci_start) || exit 1
-if [ "$no_ci" -eq 1 ] && [ "$mode" != request ]; then
+mc_ci_config || exit 1
+if [ "$no_ci" -eq 1 ] && [ "$MC_CI_START" != request ]; then
 	mc_die "--no-ci: marking a pull request ready is what starts CI in this repository, so leave it a draft instead."
 fi
 
@@ -73,7 +73,7 @@ fi
 [ -n "$pr" ] || mc_die "could not tell which pull request. Give the number: ready.sh <number>"
 
 draft=$(mc_gh pr view "$pr" --json isDraft --jq '.isDraft' 2>/dev/null || true)
-if [ "$draft" = "false" ] && { [ "$mode" != request ] || [ "$no_ci" -eq 1 ]; }; then
+if [ "$draft" = "false" ] && { [ "$MC_CI_START" != request ] || [ "$no_ci" -eq 1 ]; }; then
 	echo "merge-coordinator: #$pr is already ready for review. Nothing to do."
 	exit 0
 fi
@@ -114,7 +114,7 @@ case ",$labels," in
   Read the issue claim comment on #$pr and resolve the claim first. It stays a draft." ;;
 esac
 
-if [ "$mode" = request ]; then
+if [ "$MC_CI_START" = request ]; then
 	# Marking ready starts nothing here, so nobody ahead can make it wait. The
 	# request is what starts CI, and request-ci.sh makes both checks.
 	if [ "$draft" = true ]; then

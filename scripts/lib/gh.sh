@@ -1091,75 +1091,124 @@ ROWS
 # How CI starts, and who is ahead in its line
 # --------------------------------------------------------------------------
 
-# mc_ci_start — what starts CI on a pull request here: prints "ready" (marking
-# it ready does, the default) or "request" (only request-ci.sh does).
+# mc_ci_config — what starts CI on a pull request here, and on which workflows.
+# Sets, in the caller's own shell:
+#   MC_CI_START      ready (marking it ready does, the default) or request (only
+#                    request-ci.sh does)
+#   MC_CI_WORKFLOW   ciWorkflow, or nothing when the config has none
+#   MC_CI_WORKFLOWS  the workflow files a request re-runs, one a line
+# Fails, having said why, when it could not tell.
 #
-# When this checkout's config does not say, the DEFAULT BRANCH's is asked. The
-# workflow a pull request runs comes from its merge with the default branch, so
-# a branch cut before the repository switched already runs the new workflow
-# while its own config still says nothing. A checkout that does say is believed:
-# it is the pull request making the switch.
-mc_ci_start() {
-	local mode repo base work
-	mode=$(mc_cfg_get_opt ciStart "") || return 1
-	if [ -z "$mode" ]; then
+# When this checkout's config does not say what starts CI, the DEFAULT BRANCH's
+# is read, for all three. The workflow a pull request runs comes from its merge
+# with the default branch, so a branch cut before the repository switched
+# already runs the new workflow while its own config still describes the old
+# one. A checkout that does say is believed: it is the pull request making the
+# switch. So a config should name ciStart only to say request: a written-out
+# "ready" would be believed on every old branch after a switch.
+mc_ci_config() {
+	local work="" file repo base rc=0
+	MC_CI_START=$(mc_cfg_get_opt ciStart "") || return 1
+	if [ -z "$MC_CI_START" ]; then
 		repo=$(mc_repo) || return 1
 		base=$(mc_cfg_get defaultBranch) || return 1
 		work=$(mktemp -d) || return 1
 		if mc_gh api "repos/$repo/contents/.github/merge-coordinator.json?ref=$base" \
 			-H "Accept: application/vnd.github.raw" >"$work/config" 2>"$work/err"; then
-			mode=$(MC_CONFIG="$work/config" mc_cfg_get_opt ciStart ready) || mode=""
+			MC_CI_START=$(MC_CONFIG="$work/config" mc_cfg_get_opt ciStart ready) || rc=1
 		elif case "$(cat "$work/err")" in *"HTTP 404"*) true ;; *) false ;; esac; then
-			mode=ready # the pull request that adds the config is still open
+			MC_CI_START=ready # the pull request that adds the config is still open
+			cp "$(mc_config_path)" "$work/config" || rc=1
 		else
 			sed 's/^/  /' "$work/err" >&2
+			rc=1
 		fi
-		rm -rf "$work"
-		[ -n "$mode" ] || {
+		if [ "$rc" -ne 0 ]; then
+			rm -rf "$work"
 			mc_warn "could not read on $base how CI starts in this repository."
 			return 1
-		}
+		fi
 	fi
-	case "$mode" in
-	ready | request) printf '%s\n' "$mode" ;;
+	if [ -n "$work" ]; then file="$work/config"; else file=$(mc_config_path) || return 1; fi
+	MC_CI_WORKFLOW=$(MC_CONFIG="$file" mc_cfg_get_opt ciWorkflow "") || rc=1
+	MC_CI_WORKFLOWS=$(MC_CONFIG="$file" mc_cfg_list_opt requestWorkflows) || rc=1
+	[ -z "$work" ] || rm -rf "$work"
+	[ "$rc" -eq 0 ] || return 1
+	[ -n "$MC_CI_WORKFLOWS" ] || MC_CI_WORKFLOWS=$MC_CI_WORKFLOW
+	case "$MC_CI_START" in
+	ready) ;;
+	request)
+		[ -n "$MC_CI_WORKFLOW" ] || {
+			mc_warn "ciStart is request, but the config names no ciWorkflow to request."
+			return 1
+		}
+		;;
 	*)
-		mc_warn "ciStart is '$mode' in the config; expected ready or request."
+		mc_warn "ciStart is '$MC_CI_START' in the config; expected ready or request."
 		return 1
 		;;
 	esac
 }
 
 # mc_ci_run <sha> <workflow file> — the newest pull_request run of a workflow on
-# a commit: id<TAB>status<TAB>conclusion<TAB>attempt<TAB>actor, "-" for an empty
-# field. Prints nothing when there is no run, and fails when it could not look.
+# a commit: id<TAB>status<TAB>conclusion<TAB>attempt, "-" for no conclusion yet.
+# Prints nothing when there is no run, and fails when it could not look.
 mc_ci_run() {
 	local sha="$1" workflow="$2" repo
 	repo=$(mc_repo)
 	mc_gh api "repos/$repo/actions/workflows/$workflow/runs" \
 		-X GET -f head_sha="$sha" -f event=pull_request \
-		--jq '.workflow_runs | if length == 0 then empty else (max_by(.id) | [(.id | tostring), .status, (.conclusion // "-"), (.run_attempt | tostring), (.actor.login // "-")] | @tsv) end' \
+		--jq '.workflow_runs | if length == 0 then empty else (max_by(.id) | [(.id | tostring), .status, (.conclusion // "-"), (.run_attempt | tostring)] | @tsv) end' \
 		2>/dev/null
 }
 
-# mc_ci_phase <mc_ci_run line> — where that run stands, for a repository where
-# CI starts on request:
+# mc_ci_phase <mc_ci_run line> <pr> — where that run stands, for a repository
+# where CI starts on request:
+#   none         there is no run
 #   green        it passed
 #   running      it was requested, and is queued or running
 #   first        the push's own short run, not finished yet
 #   unrequested  the push's own short run, finished: nobody asked for CI yet
 #   red          it was requested and did not pass
-# Dependabot's runs start by themselves, so theirs count as requested.
+#
+# On a pull request Dependabot OPENED, CI starts by itself whoever pushed last,
+# so a first attempt there is a real run. That is the workflow's own rule, and
+# the pull request is read only when the answer turns on it.
 mc_ci_phase() {
-	local status conclusion attempt actor requested=0
-	IFS=$'\t' read -r _ status conclusion attempt actor <<<"$1"
-	if [ "$attempt" != 1 ] || [ "$actor" = "dependabot[bot]" ]; then requested=1; fi
-	case "$status,$conclusion,$requested" in
-	completed,success,*) echo green ;;
-	completed,*,1) echo red ;;
-	completed,*,0) echo unrequested ;;
+	local id status conclusion attempt requested=1
+	IFS=$'\t' read -r id status conclusion attempt <<<"$1"
+	if [ -z "$id" ]; then
+		echo none
+		return 0
+	fi
+	if [ "$status,$conclusion" = completed,success ]; then
+		echo green
+		return 0
+	fi
+	if [ "$attempt" = 1 ] && ! mc_is_dependabot_pr "$2"; then requested=0; fi
+	case "$status,$requested" in
+	completed,1) echo red ;;
+	completed,0) echo unrequested ;;
 	*,1) echo running ;;
 	*) echo first ;;
 	esac
+}
+
+# mc_ci_unrequested <sha> <pr> — 0 when a workflow that waits to be asked has not
+# been, on this head: its red check says nothing failed, because nothing ran.
+# Needs mc_ci_config first. "Could not look" is not 0.
+mc_ci_unrequested() {
+	local workflow run
+	[ "$MC_CI_START" = request ] || return 1
+	while IFS= read -r workflow; do
+		run=$(mc_ci_run "$1" "$workflow") || return 1
+		case "$(mc_ci_phase "$run" "$2")" in
+		first | unrequested) return 0 ;;
+		esac
+	done <<EOF
+$MC_CI_WORKFLOWS
+EOF
+	return 1
 }
 
 # mc_describe_ahead <number> — one line on where a pull request ahead of this one

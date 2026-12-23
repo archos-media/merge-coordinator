@@ -114,7 +114,8 @@ Two ways out:
   by merging, and a clean merge is precisely the dangerous case there.
 
 Where CI starts on request (`ciStart`), `--update-branch` requests it on the
-new head; after a rebase of your own, run `request-ci.sh` yourself.
+new head, and for a pull request that is not the session's own branch only with
+`--user-approved`; after a rebase of your own, run `request-ci.sh` yourself.
 
 Either way the checks re-run and `land.sh` has to be run again. That is not a
 failure; it is the sequence working.

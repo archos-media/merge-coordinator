@@ -42,7 +42,6 @@ config() {
 	printf '{ "repo": "example/repo", "defaultBranch": "main", "ciWorkflow": "ci.yml"%s,\n  "labels": { "landing": "merge:landing", "blocked": "merge:blocked", "needsRebase": "merge:needs-rebase" } }\n' "$1"
 }
 config ', "ciStart": "request"' >"$WORK/request.json"
-config ', "ciStart": "request", "requestWorkflows": ["ci.yml", "scan.yml"]' >"$WORK/two.json"
 config ', "ciStart": "sometimes"' >"$WORK/bad.json"
 config '' >"$WORK/silent.json"
 
@@ -52,8 +51,8 @@ export MC_FIXTURES="$FIX"
 export MC_REQUEST_SLEEP=0 MC_REQUEST_TRIES=3 MC_MERGEABLE_SLEEP=0
 TAB=$(printf '\t')
 
-# line <name> <id> <status> <conclusion> <attempt> [actor] — one mc_ci_run line.
-line() { printf '%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "${6:-alice}" >"$FIX/$1"; }
+# line <name> <id> <status> <conclusion> <attempt> — one mc_ci_run line.
+line() { printf '%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" >"$FIX/$1"; }
 
 # setup [<ci.yml response>] — ready pull request #7 on the branch "mine". By
 # default its push's short run has finished and nobody asked for CI.
@@ -69,7 +68,8 @@ setup() {
 	line running 501 queued - 2
 	line green 501 completed success 2
 	line red 501 completed failure 2
-	line bot 501 in_progress - 1 "dependabot[bot]"
+	printf '{"user":{"type":"User","login":"alice"}}\n' >"$FIX/author"
+	printf '%s\n' '{"user":{"type":"Bot","login":"dependabot[bot]"}}' >"$FIX/bot"
 	line scan 502 completed failure 1
 	printf 'null\n' >"$FIX/unknown"
 	printf 'false\n' >"$FIX/conflict"
@@ -81,6 +81,7 @@ setup() {
 	cat >"$FIX/routes" <<EOF
 api repos/example/repo/pulls/7 --jq .mergeable${TAB}clean
 api repos/example/repo/pulls/7 --jq*${TAB}pr
+api repos/example/repo/pulls/7${TAB}author
 api repos/example/repo/actions/workflows/ci.yml/runs *head_sha=abcdef1234*${TAB}${1:-asleep}
 api repos/example/repo/actions/workflows/scan.yml/runs *${TAB}scan
 api --method POST repos/example/repo/actions/runs/*/rerun${TAB}EMPTY
@@ -160,6 +161,27 @@ export MC_CONFIG="$WORK/silent.json"
 printf '#!/usr/bin/env bash\necho "gh: Not Found (HTTP 404)" >&2\nexit 1\n' >"$WORK/gh404"
 MC_GH="$WORK/gh404" mode_is "no config on the default branch yet: ready" ready
 
+# A branch cut before the switch has an old config in every respect, not only in
+# the key that names the switch.
+config ', "ciStart": "request", "requestWorkflows": ["ci.yml", "scan.yml"]' >"$WORK/two.json"
+printf '{ "repo": "example/repo", "defaultBranch": "main",\n  "labels": { "landing": "merge:landing", "blocked": "merge:blocked", "needsRebase": "merge:needs-rebase" } }\n' >"$WORK/old.json"
+setup
+export MC_CONFIG="$WORK/old.json"
+cp "$WORK/two.json" "$FIX/remote"
+first_route "api repos/example/repo/contents/.github/merge-coordinator.json?ref=main *" remote
+run request-ci.sh 7
+if [ "$status" -eq 0 ] && asked 501 && asked 502; then
+	ok "an old branch requests every workflow the default branch lists"
+else
+	bad "an old branch requests every workflow the default branch lists: status $status" "$out" "$(cat "$FIX/calls.log")"
+fi
+
+printf '{ "repo": "example/repo", "defaultBranch": "main", "ciStart": "request" }\n' >"$WORK/noworkflow.json"
+setup
+export MC_CONFIG="$WORK/noworkflow.json"
+run request-ci.sh 7
+refuses "request with no workflow named is refused" "names no ciWorkflow"
+
 setup
 export MC_CONFIG="$WORK/bad.json"
 run request-ci.sh --mode
@@ -201,9 +223,12 @@ idle "a requested run in progress is not requested twice" "already running"
 setup green
 run request-ci.sh 7
 idle "a green head is not requested again" "already green"
-setup bot
+# Whoever pushed last: the workflow goes by who OPENED the pull request, so a
+# person's push to Dependabot's branch starts real CI on the first attempt.
+setup first
+first_route "api repos/example/repo/pulls/7" bot
 run request-ci.sh 7
-idle "Dependabot's own run counts as requested" "already running"
+idle "a first attempt on a Dependabot pull request is real CI" "already running"
 
 setup first
 run request-ci.sh 7
@@ -317,6 +342,14 @@ setup
 pr open false theirs example/repo
 run ready.sh 7 --user-approved
 requests "ready.sh passes --user-approved on"
+setup
+pr open false theirs example/repo
+run ready.sh 7
+refuses "ready.sh does not approve another branch's pull request" "not the branch this session is on" "--user-approved"
+setup
+export FAKE_AHEAD=12
+run ready.sh 7 --force
+requests "ready.sh passes --force on"
 
 echo
 echo "test-request-ci: $pass passed, $fail failed"

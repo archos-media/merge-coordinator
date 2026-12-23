@@ -681,17 +681,15 @@ ahead=$(analyse) || rc=$?
 # nothing, and it holds up nobody: whoever is waiting to be asked about it has no
 # CI to waste. Only one whose CI is running, or is green and would go stale, is
 # ahead. A red one has nothing to keep either: its fix needs a new run.
-ci_start=$(mc_ci_start) || exit 3
-if [ "$ci_start" = request ]; then
-	ci_workflow=$(mc_cfg_get ciWorkflow)
+mc_ci_config || exit 3
+if [ "$MC_CI_START" = request ]; then
 	kept=""
 	for n in $ahead; do
-		if ! sha=$(mc_pr_head_sha "$n") || ! run=$(mc_ci_run "$sha" "$ci_workflow"); then
+		if ! sha=$(mc_pr_head_sha "$n") || ! run=$(mc_ci_run "$sha" "$MC_CI_WORKFLOW"); then
 			echo "merge-coordinator: could not read whether #$n has its CI running. Nothing was decided." >&2
 			exit 3
 		fi
-		[ -n "$run" ] || continue
-		case "$(mc_ci_phase "$run")" in
+		case "$(mc_ci_phase "$run" "$n")" in
 		green | running) kept="$kept$n
 " ;;
 		esac

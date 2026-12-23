@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy this to .github/merge-coordinator.json in your repository and edit it. Nothing in the plugin reads repository specifics from anywhere else. Every key below is required except $comment, ciStart, requestWorkflows, outOfQueueCi, docsOnlyPathsFile and dependabot. One optional key is not shown: labels.duplicateClaim, the label the issue claim check puts on a pull request whose issue is already claimed (default merge:duplicate-claim).",
+  "$comment": "Copy this to .github/merge-coordinator.json in your repository and edit it. Nothing in the plugin reads repository specifics from anywhere else. Every key below is required except $comment, outOfQueueCi, docsOnlyPathsFile and dependabot. One optional key is not shown: labels.duplicateClaim, the label the issue claim check puts on a pull request whose issue is already claimed (default merge:duplicate-claim).",
 
   "repo": "OWNER/NAME",
   "defaultBranch": "main",
@@ -10,11 +10,9 @@
   "$comment_ciWorkflow": "The file name, under .github/workflows, of the workflow that runs CI on pull requests. /merge-ready reads its runs to say where a pull request ahead of yours stands, and the report after a land reads them to say what the land cost.",
   "ciWorkflow": "ci.yml",
 
-  "$comment_ciStart": "Optional. What starts CI on a pull request. ready (the default): marking it ready, or pushing to one that is. request: only request-ci.sh, which /merge-ready runs, by re-running the pull request's own run; the workflow must be written for it (the adoption guide, section 5b). A checkout whose config does not say asks the default branch's.",
-  "ciStart": "ready",
+  "$comment_ciStart": "Optional and not shown: add it only to say request. What starts CI on a pull request. ready (the default): marking it ready, or pushing to one that is. request: only request-ci.sh, which /merge-ready runs, by re-running the pull request's own run; the workflow must be written for it (the adoption guide, section 5b). A checkout whose config has no ciStart follows the default branch's, so branches cut before a switch keep working; one that says ready would be believed instead.",
 
-  "$comment_requestWorkflows": "Optional, read only where ciStart is request. The workflow files request-ci.sh re-runs, when more than one waits to be asked. Default: ciWorkflow alone.",
-  "requestWorkflows": ["ci.yml"],
+  "$comment_requestWorkflows": "Optional and not shown, read only where ciStart is request. A list of the workflow files request-ci.sh re-runs, when more than one waits to be asked. Default: ciWorkflow alone.",
 
   "$comment_backbone": "github-merge-queue = the repository has a merge queue rule, so landing hands the PR to the queue and the queue does the speculative test. serialized-claim = no queue available, so the claim label plus the freshness and verify steps are the whole guarantee.",
   "backbone": "serialized-claim",

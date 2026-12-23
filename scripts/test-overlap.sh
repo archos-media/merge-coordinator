@@ -602,7 +602,7 @@ EOF
 ahead "a hotspot with no shared file is ahead" 91 1 "90"
 
 # Where CI starts on request, out of draft does not mean CI was paid for. #90 to
-# #95 are all out of draft on #99's file, each at a different point.
+# #96 are all out of draft on #99's file, each at a different point.
 records <<EOF
 PR${tab}90${tab}Unrequested${tab}false${tab}
 PR${tab}91${tab}Its push's short run${tab}false${tab}
@@ -610,6 +610,7 @@ PR${tab}92${tab}Requested, running${tab}false${tab}
 PR${tab}93${tab}Green${tab}false${tab}
 PR${tab}94${tab}Red${tab}false${tab}
 PR${tab}95${tab}Dependabot, running${tab}false${tab}
+PR${tab}96${tab}No run: it conflicts${tab}false${tab}
 PR${tab}99${tab}Mine${tab}false${tab}
 F${tab}90${tab}auth/handler.go
 F${tab}91${tab}auth/handler.go
@@ -617,22 +618,26 @@ F${tab}92${tab}auth/handler.go
 F${tab}93${tab}auth/handler.go
 F${tab}94${tab}auth/handler.go
 F${tab}95${tab}auth/handler.go
+F${tab}96${tab}auth/handler.go
 F${tab}99${tab}auth/handler.go
 EOF
 sed 's/"ciStart": "ready"/"ciStart": "request"/' "$WORK/config.json" >"$WORK/config-request.json"
 mkdir -p "$WORK/reqfix"
 : >"$WORK/reqfix/routes"
-for n in 90 91 92 93 94 95; do
+: >"$WORK/reqfix/run96"
+printf 'api repos/example/repo/pulls/95\tbot\n' >>"$WORK/reqfix/routes"
+printf '%s\n' '{"user":{"type":"Bot","login":"dependabot[bot]"}}' >"$WORK/reqfix/bot"
+for n in 90 91 92 93 94 95 96; do
 	printf 'sha%s\n' "$n" >"$WORK/reqfix/sha$n"
 	printf 'api repos/example/repo/pulls/%s --jq*\tsha%s\n' "$n" "$n" >>"$WORK/reqfix/routes"
 	printf 'api repos/example/repo/actions/workflows/ci.yml/runs *head_sha=sha%s *\trun%s\n' "$n" "$n" >>"$WORK/reqfix/routes"
 done
-printf '1\tcompleted\tfailure\t1\talice\n' >"$WORK/reqfix/run90"
-printf '1\tqueued\t-\t1\talice\n' >"$WORK/reqfix/run91"
-printf '1\tqueued\t-\t2\talice\n' >"$WORK/reqfix/run92"
-printf '1\tcompleted\tsuccess\t2\talice\n' >"$WORK/reqfix/run93"
-printf '1\tcompleted\tfailure\t2\talice\n' >"$WORK/reqfix/run94"
-printf '1\tin_progress\t-\t1\tdependabot[bot]\n' >"$WORK/reqfix/run95"
+printf '1\tcompleted\tfailure\t1\n' >"$WORK/reqfix/run90"
+printf '1\tqueued\t-\t1\n' >"$WORK/reqfix/run91"
+printf '1\tqueued\t-\t2\n' >"$WORK/reqfix/run92"
+printf '1\tcompleted\tsuccess\t2\n' >"$WORK/reqfix/run93"
+printf '1\tcompleted\tfailure\t2\n' >"$WORK/reqfix/run94"
+printf '1\tin_progress\t-\t1\n' >"$WORK/reqfix/run95"
 request_ahead() {
 	status=0
 	out=$(MC_CONFIG="$WORK/config-request.json" MC_OVERLAP_INPUT="$WORK/records.tsv" MC_GH=./lib/fixture-gh.sh \
@@ -645,6 +650,7 @@ if [ "$status" -eq 1 ] && [ "$out" = "92 93 95" ]; then
 else
 	echo "FAIL: on request, only a running or green pull request is ahead (status $status: '$out')"; fail=$((fail + 1))
 fi
+sed -i '/pulls\/95\tbot$/d' "$WORK/reqfix/routes"
 for n in 92 93 95; do cp "$WORK/reqfix/run90" "$WORK/reqfix/run$n"; done
 request_ahead
 if [ "$status" -eq 0 ] && [ -z "$out" ]; then

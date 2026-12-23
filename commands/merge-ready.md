@@ -50,7 +50,9 @@ Take pull request **$ARGUMENTS** out of draft.
 **Where CI starts on request** (`"ciStart": "request"` in
 `.github/merge-coordinator.json`), marking ready starts no CI, and neither does
 a push. The script then marks the pull request ready whoever is ahead of it,
-and requests its CI; the refusals in steps 2 and 3 hold back only the request.
+and requests its CI. The Dependabot stop, and the refusals about what is ahead,
+hold back only the request: the pull request is ready. The title and
+duplicate-claim stops still leave it a draft.
 
 - **After every push**, request CI again when the head should be tested:
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/request-ci.sh" <number>`.

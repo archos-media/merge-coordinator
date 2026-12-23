@@ -15,14 +15,19 @@ fails a pull request whose version has no section.
   the session is on unless given `--user-approved`, and it makes the overlap
   and Dependabot stops that `ready.sh` makes elsewhere. `requestWorkflows`
   lists the workflow files when there is more than one. The workflow has to
-  match: see section 5b of the adoption guide. Without the key, nothing changes.
+  match: see section 5b of the adoption guide. Without the key,
+  CI starts as before; `ready.sh` and the ready hook read the default branch's
+  config to know that, and `ready.sh` stops when it cannot.
 - **Changed, only where `ciStart` is `request`:** `ready.sh` marks a pull
   request ready whoever is ahead of it, then runs `request-ci.sh` (`--no-ci`
   stops before that). The ready hook lets a bare `gh pr ready` and a
   non-draft `gh pr create` through, since neither starts CI. A ready pull
   request holds up others only while its CI is running or green. `land.sh`
-  says when a red required check means CI was never requested, and
-  `--update-branch` requests CI on the updated head.
+  says when a red required check means CI was never requested, or was
+  requested by an account the workflow does not list, and `--update-branch`
+  requests CI on the updated head (with `--user-approved` for a pull request
+  that is not the session's branch). `/merge-status` shows a head whose CI was
+  not requested as `no CI`, not `FAILED`.
 - **Fixed:** the cost report timed a re-run from the first attempt's creation,
   so a run re-run hours later was reported as hours long.
 

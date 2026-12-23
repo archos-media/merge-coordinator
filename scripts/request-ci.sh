@@ -3,7 +3,7 @@
 #
 # WHAT THIS IS FOR. With "ciStart": "request" in the config, pushing to a pull
 # request or marking it ready runs no real job: the workflow's jobs wait for a
-# full re-run by a listed account (references/adopting.md, section 5). So the
+# full re-run by a listed account (references/adopting.md, section 5b). So the
 # runner's time goes to the pull request somebody decided to land, not to every
 # one somebody marked ready. This is that decision, as a command.
 #
@@ -55,12 +55,12 @@ for arg in "$@"; do
 	esac
 done
 
-mode=$(mc_ci_start) || exit 1
+mc_ci_config || exit 1
 if [ "$mode_only" -eq 1 ]; then
-	printf '%s\n' "$mode"
+	printf '%s\n' "$MC_CI_START"
 	exit 0
 fi
-[ "$mode" = request ] || mc_die "CI starts by itself in this repository when a pull request is marked ready, so there is nothing to request. Use ready.sh."
+[ "$MC_CI_START" = request ] || mc_die "CI starts by itself in this repository when a pull request is marked ready, so there is nothing to request. Use ready.sh."
 
 if [ -z "$pr" ]; then
 	pr=$(mc_gh pr view --json number --jq '.number' 2>/dev/null || true)
@@ -91,16 +91,9 @@ fi
 read_run() {
 	local line
 	line=$(mc_ci_run "$sha" "$1") || mc_die "could not read the runs of $1 on ${sha:0:8}, so CI was not requested."
-	run_id=""
-	phase=none
-	[ -n "$line" ] || return 0
 	run_id=${line%%$'\t'*}
-	phase=$(mc_ci_phase "$line")
+	phase=$(mc_ci_phase "$line" "$pr")
 }
-
-ci_workflow=$(mc_cfg_get ciWorkflow)
-workflows=$(mc_cfg_list_opt requestWorkflows)
-[ -n "$workflows" ] || workflows=$ci_workflow
 
 todo=""
 while IFS= read -r workflow; do
@@ -112,7 +105,7 @@ while IFS= read -r workflow; do
 " ;;
 	esac
 done <<EOF
-$workflows
+$MC_CI_WORKFLOWS
 EOF
 if [ -z "$todo" ]; then
 	echo "  Nothing to request for #$pr."
@@ -130,6 +123,7 @@ mc_ci_line "$pr" "$force" "Waiting costs #$pr nothing: it stays ready and runs n
 tries=${MC_REQUEST_TRIES:-15}
 pause=${MC_REQUEST_SLEEP:-3}
 failed=0
+requested=0
 while IFS= read -r workflow; do
 	[ -n "$workflow" ] || continue
 	i=0
@@ -155,7 +149,7 @@ while IFS= read -r workflow; do
 		;;
 	none)
 		# Another listed workflow may have a path filter that skipped it.
-		if [ "$workflow" != "$ci_workflow" ]; then
+		if [ "$workflow" != "$MC_CI_WORKFLOW" ]; then
 			echo "merge-coordinator: $workflow has no run on ${sha:0:8}, so there is nothing of it to request."
 			continue
 		fi
@@ -178,7 +172,13 @@ while IFS= read -r workflow; do
 		fi
 	fi
 	echo "merge-coordinator: requested $workflow on #$pr at ${sha:0:8} (run $run_id)."
+	requested=1
 done <<EOF
 $todo
 EOF
+# GitHub takes the re-run from anybody who can push. The workflow then runs its
+# jobs only for a listed account, and nothing here can see that list.
+if [ "$requested" -eq 1 ]; then
+	echo "  If every job but the last is skipped, the workflow does not list this account."
+fi
 exit "$failed"

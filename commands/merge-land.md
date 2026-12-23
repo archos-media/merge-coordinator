@@ -32,6 +32,9 @@ Land pull request **$ARGUMENTS** through the merge coordinator.
      usually a billing wall, and the reason is only in the annotations.
    - **CI has not been requested on this head** — nothing failed and nothing
      ran. Request it (`scripts/request-ci.sh <number>`), then land when green.
+   - **its CI was not requested after `--update-branch`** — the pull request is
+     not this session's branch. Ask the user whether to run CI on it, naming
+     it; on their yes, `scripts/request-ci.sh <number> --user-approved`.
    - **another PR holds the claim** — say whose it is and stop.
    - **no approving review** — say so. `--admin` is available and still runs
      every other step, but it is the user's call, not yours.
