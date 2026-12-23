@@ -785,6 +785,8 @@ printf 'true\n' >"$FIX/draft"
 printf 'merge:duplicate-claim\n' >"$FIX/labels"
 # A real title, so the title gate passes and the label check is what refuses.
 printf 'Fix the nav on narrow screens\tfix-555-nav\n' >"$FIX/title"
+printf '{"repo":"example/repo"}\n' >"$FIX/remote-config"
+route 'api repos/example/repo/contents/.github/merge-coordinator.json?ref=main *' remote-config
 route 'pr view 12 --json isDraft *' draft
 route 'pr view 12 --json title,headRefName *' title
 route 'api repos/example/repo/issues/12/labels --jq *' labels

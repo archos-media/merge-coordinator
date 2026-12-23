@@ -1086,3 +1086,259 @@ ROWS
 	fi
 	return 0
 }
+
+# --------------------------------------------------------------------------
+# How CI starts, and who is ahead in its line
+# --------------------------------------------------------------------------
+
+# mc_ci_config — what starts CI on a pull request here, and on which workflows.
+# Sets, in the caller's own shell:
+#   MC_CI_START      ready (marking it ready does, the default) or request (only
+#                    request-ci.sh does)
+#   MC_CI_WORKFLOW   ciWorkflow, or nothing when the config has none
+#   MC_CI_WORKFLOWS  the workflow files a request re-runs, one a line
+# Fails, having said why, when it could not tell.
+#
+# When this checkout's config does not say what starts CI, the DEFAULT BRANCH's
+# is read, for all three. The workflow a pull request runs comes from its merge
+# with the default branch, so a branch cut before the repository switched
+# already runs the new workflow while its own config still describes the old
+# one. A checkout that does say is believed: it is the pull request making the
+# switch. So a config should name ciStart only to say request: a written-out
+# "ready" would be believed on every old branch after a switch.
+mc_ci_config() {
+	local work="" file repo base rc=0
+	MC_CI_START=$(mc_cfg_get_opt ciStart "") || return 1
+	if [ -z "$MC_CI_START" ]; then
+		repo=$(mc_repo) || return 1
+		base=$(mc_cfg_get defaultBranch) || return 1
+		work=$(mktemp -d) || return 1
+		if mc_gh api "repos/$repo/contents/.github/merge-coordinator.json?ref=$base" \
+			-H "Accept: application/vnd.github.raw" >"$work/config" 2>"$work/err"; then
+			MC_CI_START=$(MC_CONFIG="$work/config" mc_cfg_get_opt ciStart ready) || rc=1
+		elif case "$(cat "$work/err")" in *"HTTP 404"*) true ;; *) false ;; esac; then
+			MC_CI_START=ready # the pull request that adds the config is still open
+			cp "$(mc_config_path)" "$work/config" || rc=1
+		else
+			sed 's/^/  /' "$work/err" >&2
+			rc=1
+		fi
+		if [ "$rc" -ne 0 ]; then
+			rm -rf "$work"
+			mc_warn "could not read on $base how CI starts in this repository."
+			return 1
+		fi
+	fi
+	if [ -n "$work" ]; then file="$work/config"; else file=$(mc_config_path) || return 1; fi
+	MC_CI_WORKFLOW=$(MC_CONFIG="$file" mc_cfg_get_opt ciWorkflow "") || rc=1
+	MC_CI_WORKFLOWS=$(MC_CONFIG="$file" mc_cfg_list_opt requestWorkflows) || rc=1
+	[ -z "$work" ] || rm -rf "$work"
+	[ "$rc" -eq 0 ] || return 1
+	[ -n "$MC_CI_WORKFLOWS" ] || MC_CI_WORKFLOWS=$MC_CI_WORKFLOW
+	case "$MC_CI_START" in
+	ready) ;;
+	request)
+		[ -n "$MC_CI_WORKFLOW" ] || {
+			mc_warn "ciStart is request, but the config names no ciWorkflow to request."
+			return 1
+		}
+		;;
+	*)
+		mc_warn "ciStart is '$MC_CI_START' in the config; expected ready or request."
+		return 1
+		;;
+	esac
+}
+
+# mc_ci_run <sha> <workflow file> — the newest pull_request run of a workflow on
+# a commit: id<TAB>status<TAB>conclusion<TAB>attempt, "-" for no conclusion yet.
+# Prints nothing when there is no run, and fails when it could not look.
+mc_ci_run() {
+	local sha="$1" workflow="$2" repo
+	repo=$(mc_repo)
+	mc_gh api "repos/$repo/actions/workflows/$workflow/runs" \
+		-X GET -f head_sha="$sha" -f event=pull_request \
+		--jq '.workflow_runs | if length == 0 then empty else (max_by(.id) | [(.id | tostring), .status, (.conclusion // "-"), (.run_attempt | tostring)] | @tsv) end' \
+		2>/dev/null
+}
+
+# mc_ci_phase <mc_ci_run line> <pr> — where that run stands, for a repository
+# where CI starts on request:
+#   none         there is no run
+#   green        it passed
+#   running      it was requested, and is queued or running
+#   first        the push's own short run, not finished yet
+#   unrequested  the push's own short run, finished: nobody asked for CI yet
+#   red          it was requested and did not pass
+# Fails when it could not tell.
+#
+# On a pull request Dependabot OPENED, CI starts by itself whoever pushed last,
+# so a first attempt there is a real run. That is the workflow's own rule, and
+# the pull request is read only when the answer turns on it.
+mc_ci_phase() {
+	local id status conclusion attempt repo author requested=1
+	IFS=$'\t' read -r id status conclusion attempt <<<"$1"
+	if [ -z "$id" ]; then
+		echo none
+		return 0
+	fi
+	if [ "$status,$conclusion" = completed,success ]; then
+		echo green
+		return 0
+	fi
+	if [ "$attempt" = 1 ]; then
+		repo=$(mc_repo) || return 1
+		author=$(mc_gh api "repos/$repo/pulls/$2" --jq '.user.login' 2>/dev/null) || return 1
+		[ "$author" = "dependabot[bot]" ] || requested=0
+	fi
+	case "$status,$requested" in
+	completed,1) echo red ;;
+	completed,0) echo unrequested ;;
+	*,1) echo running ;;
+	*) echo first ;;
+	esac
+}
+
+# mc_ci_unrequested <sha> <pr> <mc_require_checks output> — 0 when every required
+# check that is not ok on this head is a job of a run nobody has asked for:
+# nothing failed, because nothing ran. A check from anywhere else (the issue
+# claim, say) that failed or is missing is a real refusal, and makes it 1. So
+# does anything that could not be read. Needs mc_ci_config first.
+mc_ci_unrequested() {
+	local workflow run phase repo jobs="" name bad
+	[ "$MC_CI_START" = request ] || return 1
+	repo=$(mc_repo) || return 1
+	while IFS= read -r workflow; do
+		run=$(mc_ci_run "$1" "$workflow") || return 1
+		phase=$(mc_ci_phase "$run" "$2") || return 1
+		case "$phase" in
+		first | unrequested)
+			jobs="$jobs
+$(mc_gh api "repos/$repo/actions/runs/${run%%$'\t'*}/jobs?per_page=100" --jq '.jobs[].name' 2>/dev/null)
+" || return 1
+			;;
+		esac
+	done <<EOF
+$MC_CI_WORKFLOWS
+EOF
+	bad=$(printf '%s\n' "$3" | sed -nE 's/^  (MISSING|RUNNING|CANCELLED|SKIPPED|FAILED) +(.*) — .*/\2/p')
+	[ -n "$bad" ] || return 1
+	while IFS= read -r name; do
+		case "$jobs" in
+		*"
+$name
+"*) ;;
+		*) return 1 ;;
+		esac
+	done <<EOF
+$bad
+EOF
+}
+
+# mc_describe_ahead <number> — one line on where a pull request ahead of this one
+# stands.
+#
+# overlap.sh counts every pull request that is out of draft. That includes one
+# that is green and idle, an idle Dependabot branch, and one that merged seconds
+# ago. The refusal used to name bare numbers, so every session looked each one
+# up by hand before it could tell a live blocker from a stale one. This line
+# is that lookup. It reports; it does not decide. Needs mc_ci_config first.
+mc_describe_ahead() {
+	local n="$1" repo owner name row state queued updated author head run run_status run_result who
+	repo=$(mc_repo)
+	owner=${repo%%/*}
+	name=${repo#*/}
+	# isInMergeQueue exists only in GraphQL. Fields are joined on a comma, and
+	# jq writes the placeholders, because an empty field collapses a tab split.
+	row=$(mc_gh api graphql -F n="$n" -f owner="$owner" -f name="$name" \
+		-f query='query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){state isInMergeQueue updatedAt headRefOid author{login}}}}' \
+		--jq '.data.repository.pullRequest | [.state, (.isInMergeQueue|tostring), .updatedAt, (.author.login // "unknown"), .headRefOid] | join(",")' \
+		2>/dev/null) || row=""
+	IFS=, read -r state queued updated author head <<EOF
+$row
+EOF
+	who="Author $author, last updated $updated."
+	case "$state" in
+	MERGED) echo "  #$n merged after the list was read. Run ready.sh again." ;;
+	CLOSED) echo "  #$n was closed after the list was read. Run ready.sh again." ;;
+	OPEN)
+		if [ "$queued" = "true" ]; then
+			echo "  #$n is in the merge queue. It lands soon; wait for it."
+			return 0
+		fi
+		# The newest CI run on the head commit, by run id. NOT a check rollup
+		# by name: a PR just marked ready still carries its draft's skipped
+		# twin under the same check names, and that reads as finished.
+		run=$(mc_gh api "repos/$repo/actions/workflows/$MC_CI_WORKFLOW/runs" \
+			-X GET -f head_sha="$head" -f event=pull_request \
+			--jq '.workflow_runs | if length == 0 then "none," else (max_by(.id) | [.status, (.conclusion // "")] | join(",")) end' \
+			2>/dev/null) || run=""
+		IFS=, read -r run_status run_result <<EOF
+$run
+EOF
+		case "$run_status,$run_result" in
+		completed,success) echo "  #$n is green and not in the queue. $who" ;;
+		completed,skipped | none,) echo "  #$n has not started its CI yet. $who" ;;
+		completed,*) echo "  #$n finished its CI as '$run_result' and is not in the queue. $who" ;;
+		queued,* | in_progress,* | waiting,* | pending,* | requested,*) echo "  #$n has CI running. $who" ;;
+		*) echo "  #$n: could not read its CI. $who" ;;
+		esac
+		;;
+	# gh can print its error on stdout, so anything else is "could not look".
+	*) echo "  #$n: could not read its state." ;;
+	esac
+}
+
+# mc_ci_line <pr> <force 0|1> <what waiting costs> — is the CI line clear for
+# this pull request? Returns 0 when no pull request ahead shares its ground, or
+# under --force; otherwise 1, having said on stderr who is ahead and where each
+# stands. Run mc_deps_gate first: it sets MC_DEPS_WAITING.
+mc_ci_line() {
+	local pr="$1" force="$2" waiting_costs="$3" ahead status=0 numbers="" line n
+	local except=()
+	# Under --skip-deps the Dependabot pull requests the user put off are not
+	# ahead either, or this check would refuse next, naming the same ones.
+	if [ -n "${MC_DEPS_WAITING:-}" ]; then
+		except=("--except=$(printf '%s' "$MC_DEPS_WAITING" | tr ' ' ',')")
+	fi
+	ahead=$(bash "$MC_SCRIPTS_DIR/overlap.sh" "$pr" --ci-ahead ${except[@]+"${except[@]}"} 2>&1) || status=$?
+	if [ "$status" -eq 0 ]; then
+		echo "merge-coordinator: nothing ahead in the CI line shares ground with #$pr."
+		return 0
+	fi
+
+	# Everything below is a refusal. --force turns it into a warning, and never
+	# into silence: a forced start is exactly the one somebody will want to find
+	# in the log afterwards.
+	{
+		if [ "$status" -eq 1 ]; then
+			# Numbers only. overlap.sh's warnings arrive on the same stream.
+			while IFS= read -r line; do
+				case "$line" in
+				'' | *[!0-9]*) ;;
+				*) numbers="$numbers $line" ;;
+				esac
+			done <<EOF
+$ahead
+EOF
+			echo "merge-coordinator: #$pr shares ground with pull request(s) that are out of draft:$numbers"
+			for n in $numbers; do
+				mc_describe_ahead "$n"
+			done
+			echo "  Whichever of you lands second has main move underneath it, so its merge"
+			echo "  group builds a tree nothing has tested and pays for a second full suite."
+			echo "  $waiting_costs Run 'overlap.sh $pr' to see what you share."
+		else
+			echo "merge-coordinator: could not work out what is ahead of #$pr."
+			printf '%s\n' "$ahead" | sed 's/^/  /'
+			echo "  Not looking and finding nothing are different answers. This one is 'could not look'."
+		fi
+		echo
+		if [ "$force" -eq 1 ]; then
+			echo "  --force given. Going on with #$pr anyway."
+		else
+			echo "  Add --force to do it anyway."
+		fi
+	} >&2
+	[ "$force" -eq 1 ]
+}

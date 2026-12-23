@@ -51,6 +51,10 @@
 #                                     for a PR the merge queue already merged
 #   land.sh <number> --skip-deps      the user said "later" to the Dependabot
 #                                     pull requests waiting; land without them
+#   land.sh <number> --update-branch --user-approved
+#                                     where CI starts on request: the user said
+#                                     yes to running CI on this pull request,
+#                                     which is not this checkout's branch
 set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -62,7 +66,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 mc_require_config
 
 pr="${1:-}"
-[ -n "$pr" ] || mc_die "usage: land.sh <pr-number> [--dry-run] [--admin] [--update-branch] [--release-claim] [--post-merge] [--skip-deps]"
+[ -n "$pr" ] || mc_die "usage: land.sh <pr-number> [--dry-run] [--admin] [--update-branch] [--release-claim] [--post-merge] [--skip-deps] [--user-approved]"
 shift
 case "$pr" in
 '' | *[!0-9]*) mc_die "'$pr' is not a pull request number." ;;
@@ -74,9 +78,11 @@ update_branch=0
 release_only=0
 post_merge=0
 skip_deps=0
+approved=()
 for arg in "$@"; do
 	case "$arg" in
 	--skip-deps) skip_deps=1 ;;
+	--user-approved) approved=(--user-approved) ;;
 	--dry-run) dry_run=1 ;;
 	--admin) admin=1 ;;
 	--update-branch) update_branch=1 ;;
@@ -107,6 +113,56 @@ mc_do() {
 step() {
 	echo
 	echo "-- $*"
+}
+
+# Where CI starts on request, a head nobody asked CI for carries a red required
+# check, which reads like a failure. So does one asked for by an account the
+# workflow does not list: every job but the check itself was skipped. Say which.
+say_if_nothing_ran() {
+	local run id ran
+	mc_ci_config || return 0
+	[ "$MC_CI_START" = request ] || return 0
+	if mc_ci_unrequested "$head_sha" "$pr" "$1"; then
+		echo "       CI has not been requested on this head, so nothing ran. Request it with"
+		echo "       request-ci.sh $pr, and land when it is green."
+		return 0
+	fi
+	run=$(mc_ci_run "$head_sha" "$MC_CI_WORKFLOW") || return 0
+	[ "$(mc_ci_phase "$run" "$pr")" = red ] || return 0
+	id=${run%%$'\t'*}
+	ran=$(mc_gh api "repos/$repo/actions/runs/$id/jobs?per_page=100" \
+		--jq '[.jobs[] | select(.conclusion != "skipped")] | length' 2>/dev/null) || return 0
+	if [ "$ran" = 1 ]; then
+		echo "       CI was requested, but every job except the check itself was skipped: the"
+		echo "       workflow does not list the account that asked."
+	fi
+}
+
+# Updating the branch is a push, and where CI starts on request a push starts
+# none, so ask for it. Whose pull request it is still counts: request-ci.sh
+# refuses one that is not this session's branch until the user has said yes, and
+# --user-approved carries that yes. --force: it is being landed, so it does not
+# wait in the line. --skip-deps: step 0 already asked that question.
+request_ci_after_update() {
+	local sha i=0
+	mc_ci_config || mc_die "the branch is being updated, but its CI may need a request: request-ci.sh $pr"
+	[ "$MC_CI_START" = request ] || return 0
+	if [ "$dry_run" -eq 1 ]; then
+		echo "       would run: request-ci.sh $pr --force --skip-deps ${approved[*]+"${approved[*]}"}"
+		return 0
+	fi
+	# GitHub updates the branch in the background.
+	while :; do
+		# A failed read prints GitHub's error body, which is no head.
+		sha=$(mc_pr_head_sha "$pr" 2>/dev/null) || sha=""
+		[ -n "$sha" ] && [ "$sha" != "$head_sha" ] && break
+		i=$((i + 1))
+		[ "$i" -lt "${MC_REQUEST_TRIES:-15}" ] ||
+			mc_die "the branch has not been updated yet, so CI was not requested on it. In a minute: request-ci.sh $pr"
+		sleep "${MC_REQUEST_SLEEP:-3}"
+	done
+	bash "$here/request-ci.sh" "$pr" --force --skip-deps ${approved[@]+"${approved[@]}"} ||
+		mc_die "the branch is up to date, but its CI was not requested. When the reason above is settled: request-ci.sh $pr"
 }
 
 claim_held=0
@@ -495,6 +551,7 @@ EOF
 
 		if [ "$update_branch" -eq 1 ]; then
 			mc_do mc_gh api --method PUT "repos/$repo/pulls/$pr/update-branch" >/dev/null
+			request_ci_after_update
 			mc_die "asked GitHub to bring the branch up to date. Checks now re-run on the
 	  new head; re-run this script when they are green. (Not an error — just not
 	  finished.)"
@@ -524,7 +581,10 @@ EOF
 	step "4/7 verify"
 	echo "       reading required checks on $head_sha:"
 
-	if ! mc_require_checks "$head_sha"; then
+	checks=$(mc_require_checks "$head_sha") && checks_ok=1 || checks_ok=0
+	printf '%s\n' "$checks"
+	if [ "$checks_ok" -ne 1 ]; then
+		say_if_nothing_ran "$checks"
 		mc_die "not landing. A check that is missing, running, cancelled or failed is
 	  not a pass. Note that a run cancelled by a later push reports success to
 	  'gh run watch --exit-status' — that is why this reads conclusions directly."

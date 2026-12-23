@@ -30,6 +30,13 @@ Land pull request **$ARGUMENTS** through the merge coordinator.
    - **a check missing, running, cancelled or failed** — do not re-run the
      script hoping. Find out why. A run that ended in seconds with no steps is
      usually a billing wall, and the reason is only in the annotations.
+   - **CI has not been requested on this head** — nothing failed and nothing
+     ran. Request it (`scripts/request-ci.sh <number>`), then land when green.
+   - **its CI was not requested after `--update-branch`** — the reason is
+     printed above that line. If a run has not finished, run
+     `scripts/request-ci.sh <number>` in a minute. If the pull request is not
+     this session's branch, ask the user whether to run CI on it, naming it; on
+     their yes, add `--user-approved`.
    - **another PR holds the claim** — say whose it is and stop.
    - **no approving review** — say so. `--admin` is available and still runs
      every other step, but it is the user's call, not yours.

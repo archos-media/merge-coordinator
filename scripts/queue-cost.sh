@@ -76,10 +76,12 @@ else
 	# A failed listing and an empty one must not read alike. `|| true` here
 	# once made both print "no run", which is an answer about the land.
 	pr_listed=1
+	# startedAt, not createdAt: a re-run keeps the time its first attempt was
+	# created, which can be hours before the attempt that did the work.
 	pr_rows=$(mc_gh run list --repo "$repo" --workflow "$workflow" --event pull_request \
 		--commit "$head_sha" --limit 20 \
-		--json databaseId,createdAt,updatedAt,conclusion \
-		--jq '.[] | [.databaseId, .createdAt, .updatedAt, .conclusion] | @tsv' 2>/dev/null) || pr_listed=0
+		--json databaseId,startedAt,updatedAt,conclusion \
+		--jq '.[] | [.databaseId, .startedAt, .updatedAt, .conclusion] | @tsv' 2>/dev/null) || pr_listed=0
 	# gh can print its error on stdout. A failed call has no rows.
 	[ "$pr_listed" -eq 1 ] || pr_rows=""
 

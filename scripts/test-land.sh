@@ -55,6 +55,8 @@ cat >"$WORK/config.json" <<'JSON'
   "repo": "example/repo",
   "defaultBranch": "main",
   "requiredChecks": ["CI passed", "gitleaks"],
+  "ciWorkflow": "ci.yml",
+  "ciStart": "ready",
   "backbone": "serialized-claim",
   "requireApproval": true,
   "labels": { "landing": "merge:landing", "blocked": "merge:blocked", "needsRebase": "merge:needs-rebase" },
@@ -610,6 +612,162 @@ expect_fail "an unfinished check is not a pass" "RUNNING  CI passed"
 reset_fixture
 printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 expect_fail "a failed check is a failure" "FAILED   CI passed"
+
+# Where CI starts on request, the red required check on a head nobody asked CI
+# for is not a failure, and the refusal says what to run. It is still a refusal.
+sed 's/"ciStart": "ready"/"ciStart": "request"/' "$WORK/config.json" >"$WORK/config-request.json"
+MC_TEST_CONFIG="$WORK/config-request.json"
+reset_fixture
+printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
+printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
+override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
+printf 'alice\n' >"$FIX/author.txt"
+printf 'CI passed\n' >"$FIX/jobs.txt"
+override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
+override "api repos/$REPO/actions/runs/1/jobs*" jobs.txt
+expect_fail "on request, an unrequested head names the command" \
+	"FAILED   CI passed" "CI has not been requested on this head" "request-ci.sh 7"
+
+# The same head, and gitleaks (no job of that run) failed as well.
+printf 'CI passed\tfailure\ngitleaks\tfailure\n' >"$FIX/checks-ok.txt"
+status=0
+out=$(land 7) || status=$?
+if [ "$status" -ne 0 ] && contains "$out" "FAILED   gitleaks" && ! contains "$out" "has not been requested"; then
+	echo "ok: on request, another check's failure is not called unrequested"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, another check's failure is not called unrequested (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+
+reset_fixture
+printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
+printf '1\tcompleted\tfailure\t2\n' >"$FIX/run.txt"
+override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
+# One route answers both questions land.sh asks of it: how many jobs ran, and
+# their names. Without the name, no failure here could be called unrequested.
+printf '4\nCI passed\n' >"$FIX/ran.txt"
+override "api repos/$REPO/actions/runs/1/jobs*" ran.txt
+set +e
+out=$(land 7)
+status=$?
+set -e
+if [ "$status" -ne 0 ] && contains "$out" "FAILED   CI passed" && ! contains "$out" "has not been requested" &&
+	! contains "$out" "does not list the account"; then
+	echo "ok: on request, a real failure is not called unrequested"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, a real failure is not called unrequested (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+
+# Asked for by an account the workflow does not list: only the check itself ran.
+printf '1\n' >"$FIX/ran.txt"
+expect_fail "on request, a run whose jobs all skipped names the account list" \
+	"FAILED   CI passed" "does not list the account that asked"
+
+# Dependabot's pull request, a person's push: the first attempt is a real run.
+reset_fixture
+printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
+printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
+override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
+printf 'dependabot[bot]\n' >"$FIX/author.txt"
+printf '4\nCI passed\n' >"$FIX/ran.txt"
+override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
+override "api repos/$REPO/actions/runs/1/jobs*" ran.txt
+set +e
+out=$(land 7)
+status=$?
+set -e
+if [ "$status" -ne 0 ] && contains "$out" "FAILED   CI passed" && ! contains "$out" "has not been requested"; then
+	echo "ok: on request, a Dependabot pull request's failure is a failure"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, a Dependabot pull request's failure is a failure (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+
+# The other mode, with the same run: here a first attempt IS the real one.
+MC_TEST_CONFIG=""
+reset_fixture
+printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
+printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
+override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
+set +e
+out=$(land 7)
+status=$?
+set -e
+if [ "$status" -ne 0 ] && contains "$out" "FAILED   CI passed" && ! contains "$out" "has not been requested"; then
+	echo "ok: where ready starts CI, a failure is not called unrequested"; pass=$((pass + 1))
+else
+	echo "FAIL: where ready starts CI, a failure is not called unrequested (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+MC_TEST_CONFIG="$WORK/config-request.json"
+
+# --update-branch pushes, and there a push starts no CI: it has to be asked for,
+# on the NEW head.
+# The head's answers are given in order: <first>,<then>...
+setup_update() {
+	reset_fixture
+	printf 'web/app.tsx\n' >"$FIX/files7.txt"
+	printf '{"count": 1, "paths": ["web/app.tsx"]}\n' >"$FIX/compare-gained.json"
+	printf 'newhead999\n' >"$FIX/newsha.txt"
+	printf '%s\n' "$SHA" >"$FIX/oldsha.txt"
+	printf 'open\tfalse\tnewhead999\twork\t%s\n' "$REPO" >"$FIX/prrow.txt"
+	printf '77\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
+	override "api repos/$REPO/compare/main...$SHA*" behind3.txt
+	override "api --method PUT repos/$REPO/pulls/7/update-branch*" EMPTY
+	override "api repos/$REPO/pulls/7 --jq .head.sha" "$1"
+	override "api repos/$REPO/pulls/7 --jq \\[.state, (.draft*" prrow.txt
+	override "api repos/$REPO/actions/workflows/ci.yml/runs *head_sha=newhead999*" run.txt
+	override "api --method POST repos/$REPO/actions/runs/77/rerun" EMPTY
+	printf 'alice\n' >"$FIX/author.txt"
+	override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
+}
+# update <args...> — sets $out and $status. The pull request's branch is "work",
+# which no checkout of these tests is on.
+update() {
+	status=0
+	out=$(MC_REQUEST_SLEEP=0 MC_REQUEST_TRIES=3 land 7 --update-branch "$@") || status=$?
+}
+rerun_asked() { contains "$(cat "$FIX/calls.log")" "/rerun"; }
+
+setup_update SEQ:oldsha.txt,newsha.txt
+update --user-approved
+if [ "$status" -ne 0 ] && rerun_asked && contains "$out" "asked GitHub to bring the branch up to date"; then
+	echo "ok: on request, --update-branch asks for CI on the new head"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, --update-branch asks for CI on the new head (status $status)"; printf '%s\n' "$out"; cat "$FIX/calls.log"; fail=$((fail + 1))
+fi
+
+setup_update SEQ:oldsha.txt,newsha.txt
+update
+if [ "$status" -ne 0 ] && ! rerun_asked && contains "$out" "ask whether to run CI on it"; then
+	echo "ok: on request, landing is not the user's yes to another branch's CI"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, landing is not the user's yes to another branch's CI (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+
+setup_update oldsha.txt
+update --user-approved
+if [ "$status" -ne 0 ] && ! rerun_asked && contains "$out" "the branch has not been updated yet"; then
+	echo "ok: on request, --update-branch does not ask for CI on the old head"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, --update-branch does not ask for CI on the old head (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+
+# gh prints GitHub's error body on stdout and fails. That is not a new head.
+setup_update oldsha.txt
+cat >"$WORK/gh-errors" <<'SH'
+#!/usr/bin/env bash
+case "$*" in
+*"/pulls/7 --jq .head.sha") printf '{"message":"Server Error","status":"502"}'; exit 1 ;;
+esac
+exec bash "$FIXTURE_GH" "$@"
+SH
+status=0
+out=$(FIXTURE_GH="$PWD/lib/fixture-gh.sh" MC_CONFIG="$MC_TEST_CONFIG" MC_GH="$WORK/gh-errors" MC_FIXTURES="$FIX" \
+	MC_CLAIM_SLEEP=0 MC_REQUEST_SLEEP=0 MC_REQUEST_TRIES=3 bash "$SCRIPT" 7 --update-branch --user-approved 2>&1) || status=$?
+if [ "$status" -ne 0 ] && ! rerun_asked && contains "$out" "the branch has not been updated yet"; then
+	echo "ok: on request, a failed read of the head is not a new head"; pass=$((pass + 1))
+else
+	echo "FAIL: on request, a failed read of the head is not a new head (status $status)"; printf '%s\n' "$out"; fail=$((fail + 1))
+fi
+MC_TEST_CONFIG=""
 
 # A job that did not run proved nothing, so landing still refuses. Only the
 # WORD changed for a skipped job, never the verdict — queue-state.sh forgives this for a

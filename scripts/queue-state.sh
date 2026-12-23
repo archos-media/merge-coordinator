@@ -118,6 +118,16 @@ fresh_behind_row() {
 	echo "${answer%%$'\t'*}"
 }
 
+# Read once, and only when a head is not green: it can cost a call.
+ci_mode=""
+ci_starts_on_request() {
+	if [ -z "$ci_mode" ]; then
+		ci_mode=unknown
+		if mc_ci_config 2>/dev/null; then ci_mode=$MC_CI_START; fi
+	fi
+	[ "$ci_mode" = request ]
+}
+
 # all_checks_skipped <mc_require_checks output> — true when it reported at
 # least one required check and every one of them skipped.
 #
@@ -239,6 +249,11 @@ while IFS=$'\t' read -r number title draft head labels; do
 		# where a run reports green having compiled nothing, and it stays
 		# loud as SKIPPED.
 		if [ "$draft" = "true" ] && all_checks_skipped "$checks"; then
+			verdict="no CI"
+		# Where CI starts on request, a head nobody asked CI for has a red
+		# check, draft or not. Nothing failed: nothing ran. A state that could
+		# not be read keeps the verdict above.
+		elif ci_starts_on_request && mc_ci_unrequested "$sha" "$number" "$checks"; then
 			verdict="no CI"
 		fi
 	fi

@@ -60,7 +60,9 @@ SH
 cat >"$WORK/config.json" <<'JSON'
 {
   "repo": "example/repo",
+  "defaultBranch": "main",
   "ciWorkflow": "ci.yml",
+  "ciStart": "ready",
   "labels": { "landing": "merge:landing", "blocked": "merge:blocked", "needsRebase": "merge:needs-rebase" }
 }
 JSON
@@ -362,6 +364,14 @@ setup "$BR${TAB}$BR"
 deps_page "90:bot:0:"
 run 7 --skip-deps
 [ "$status" -eq 1 ] && contains "$out" "no real title" && ok "--skip-deps does not step over the title check" || bad "--skip-deps does not step over the title check: status $status" "$out"
+
+setup "$GOOD"
+run 7 --no-ci
+if [ "$status" -eq 1 ] && ! readied && contains "$out" "leave it a draft instead"; then
+	ok "--no-ci is refused where ready is what starts CI"
+else
+	bad "--no-ci is refused where ready is what starts CI: status $status" "$out"
+fi
 
 echo
 echo "$pass passed, $fail failed"

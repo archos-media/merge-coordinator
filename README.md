@@ -66,7 +66,7 @@ GitHub features it drives.
 | Command | What it does |
 |---|---|
 | `/merge-register` | Opens a draft pull request listing the paths this branch expects to touch, so other sessions can see it before any code exists. Entering a worktree opens the draft by itself; run the command once you know the paths. |
-| `/merge-ready N` | Takes N out of draft, but only once no other ready pull request touches the same files. Marking ready is when CI starts, so that is when it checks. |
+| `/merge-ready N` | Takes N out of draft, but only once no other ready pull request touches the same files. Marking ready is when CI starts, so that is when it checks. Where a repository starts CI [only on request](skills/merge-coordinator/references/adopting.md#5b-ci-that-starts-only-on-request), it marks N ready and then asks for its CI. |
 | `/merge-status` | Everything in flight: which pull requests are fresh, whose checks really passed, who holds the claim, which Dependabot pull requests are waiting, and what to land next. |
 | `/merge-land N` | The landing sequence below. Safe to re-run from any point. |
 | `/merge-deps N` | Reviews Dependabot pull request N: what moves, its release notes, its checks. Records safe, unsafe or needs a fix-up, then lands it, closes it, or brings you the options. |
@@ -128,7 +128,7 @@ from a red run with no reason attached.
 |---|---|
 | Before `gh pr merge` | Refuses a bare merge and points to `/merge-land`. Every step above is one a bare merge skips. |
 | Before `gh pr create` | Refuses a pull request that is not a draft. A draft registers the branch, and runs no CI once drafts are set to skip it. |
-| Before `gh pr ready` | Refuses a bare ready and points to `/merge-ready`, which checks for overlapping work first. Also refuses while a Dependabot pull request is waiting. |
+| Before `gh pr ready` | Refuses a bare ready and points to `/merge-ready`, which checks for overlapping work first. Also refuses while a Dependabot pull request is waiting. Where CI starts only on request, this hook and the one above let the command through: neither starts CI. |
 | Before entering a worktree | Refuses a worktree named for an issue that another open pull request has already claimed (see [issue claims](#faq)). |
 | After entering a worktree | Registers the branch as a draft pull request, so it is visible at once, and tells the session which Dependabot pull requests are open. |
 | Session start, and after entering a worktree | Says if a repository's pinned copy of the plugin is behind the latest release. A session in a folder that is not a repository hears the same about each repository one folder below it that carries a copy. |

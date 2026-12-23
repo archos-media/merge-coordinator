@@ -132,6 +132,18 @@ run "two merge groups for one pull request are called out" "2 merge-group runs f
 # --------------------------------------------------------------------------
 # THE HONESTY CASES
 # --------------------------------------------------------------------------
+# A re-run keeps the creation time of its first attempt, so a run asked for hours
+# after the push would be reported as hours long. The filter cannot run here, so
+# what is asked for is what is checked.
+reset_fixture
+run "the cost of the pull request's run is read" "pull_request"
+if contains "$(cat "$FIX/calls.log")" "--event pull_request --commit" &&
+	contains "$(grep -e '--event pull_request' "$FIX/calls.log")" ".startedAt, .updatedAt"; then
+	echo "ok: the pull request's run is timed from its own start"; pass=$((pass + 1))
+else
+	echo "FAIL: the pull request's run is timed from its own start"; cat "$FIX/calls.log"; fail=$((fail + 1))
+fi
+
 # No merge group at all. The land did not go through the queue — which is not
 # the same as costing nothing, and must never print as a total of zero.
 reset_fixture
