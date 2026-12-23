@@ -642,7 +642,9 @@ reset_fixture
 printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 printf '1\tcompleted\tfailure\t2\n' >"$FIX/run.txt"
 override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
-printf '4\n' >"$FIX/ran.txt"
+# One route answers both questions land.sh asks of it: how many jobs ran, and
+# their names. Without the name, no failure here could be called unrequested.
+printf '4\nCI passed\n' >"$FIX/ran.txt"
 override "api repos/$REPO/actions/runs/1/jobs*" ran.txt
 set +e
 out=$(land 7)
@@ -666,7 +668,7 @@ printf 'CI passed\tfailure\ngitleaks\tsuccess\n' >"$FIX/checks-ok.txt"
 printf '1\tcompleted\tfailure\t1\n' >"$FIX/run.txt"
 override "api repos/$REPO/actions/workflows/ci.yml/runs *" run.txt
 printf 'dependabot[bot]\n' >"$FIX/author.txt"
-printf '4\n' >"$FIX/ran.txt"
+printf '4\nCI passed\n' >"$FIX/ran.txt"
 override "api repos/$REPO/pulls/7 --jq .user.login" author.txt
 override "api repos/$REPO/actions/runs/1/jobs*" ran.txt
 set +e
