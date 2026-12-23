@@ -349,6 +349,7 @@ request_case() { # <draft> <run line>
 MC_TEST_CONFIG="$WORK/config-request.json"
 request_case true '1\tcompleted\tfailure\t1\n'
 run "on request, an unrequested draft reads no CI" "no CI"
+run_absent "and that draft is not called a failure" "FAILED"
 request_case false '1\tcompleted\tfailure\t1\n'
 run "on request, an unrequested ready PR reads no CI" "no CI"
 run_absent "and is not called a failure" "FAILED"
