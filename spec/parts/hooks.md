@@ -16,7 +16,7 @@ Part of the [spec](../../SPEC.md). Declared in [hooks/hooks.json](../../hooks/ho
 | Code | When | What it does | Detail |
 |---|---|---|---|
 | `scripts/guard-merge.sh` | Before Bash | Refuses `gh pr merge` or a REST merge of a pull request without the landing label. Fails closed | [protocol](../../skills/merge-coordinator/references/protocol.md) |
-| `scripts/guard-ready.sh` | Before Bash | Refuses a non-draft `gh pr create`; refuses `gh pr ready` while a Dependabot pull request waits or `overlap.sh --ci-ahead` finds overlapping work in CI (or cannot look) | [protocol](../../skills/merge-coordinator/references/protocol.md) |
+| `scripts/guard-ready.sh` | Before Bash | Refuses a non-draft `gh pr create`; refuses `gh pr ready` while a Dependabot pull request waits or `overlap.sh --ci-ahead` finds overlapping work in CI (or cannot look). Where the config's `ciStart` is `request`, being ready starts no CI and it lets both through | [protocol](../../skills/merge-coordinator/references/protocol.md) |
 | `scripts/guard-claim.sh` | Before EnterWorktree | Refuses a worktree named for an issue another open pull request claims. Fails open: the issue claim check on GitHub is the gate | [protocol](../../skills/merge-coordinator/references/protocol.md), "Issue claims" |
 | `scripts/guard-vendored-edit.sh` | Before Edit, Write, MultiEdit, NotebookEdit | Refuses an edit under a pinned copy's path. Fails open | [adopting](../../skills/merge-coordinator/references/adopting.md), 1b |
 | `scripts/register-hook.sh` | After EnterWorktree | Runs `register.sh`, then lists open Dependabot pull requests as context. Always exits 0 | [protocol](../../skills/merge-coordinator/references/protocol.md), "Registration" |
@@ -26,7 +26,7 @@ Part of the [spec](../../SPEC.md). Declared in [hooks/hooks.json](../../hooks/ho
 ## Talks to
 
 - **In:** Claude Code, with the tool call's JSON payload on stdin.
-- **Out:** the [commands](commands.md) part's scripts (`register.sh`, `overlap.sh`, `claims.sh`, `deps-open.sh`); GitHub through `gh` (labels, pull requests, the target repository's config); this repository's release tags through `git ls-remote`.
+- **Out:** the [commands](commands.md) part's scripts (`register.sh`, `overlap.sh`, `claims.sh`, `deps-open.sh`, `request-ci.sh --mode`); GitHub through `gh` (labels, pull requests, the target repository's config); this repository's release tags through `git ls-remote`.
 
 ## Owns
 

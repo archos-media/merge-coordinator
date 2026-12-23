@@ -26,7 +26,7 @@ All state is on GitHub (labels, a block in the pull request body, comments) plus
 
 ```mermaid
 flowchart LR
-  hooks[hooks] -->|runs register.sh, overlap.sh, claims.sh, deps-open.sh| cmds[commands]
+  hooks[hooks] -->|runs register.sh, overlap.sh, claims.sh, deps-open.sh, request-ci.sh| cmds[commands]
   cmds -->|labels, footprint block, comments, merges| GH[(GitHub)]
   hooks -->|reads labels, PRs| GH
   adopt[adopter-ci] -->|claim label, claim comment, re-runs| GH
@@ -37,8 +37,8 @@ flowchart LR
 
 | Part | What it is |
 |---|---|
-| [hooks](spec/parts/hooks.md) | Claude Code hooks that refuse a bare merge, a non-draft PR, an early ready, a claimed issue's worktree and edits to a pinned copy; register a branch on entering a worktree; report stale pinned copies |
-| [commands](spec/parts/commands.md) | The five slash commands, the skill that tells a session when to use them, and the scripts that do the work: register, ready, status, land, Dependabot review |
+| [hooks](spec/parts/hooks.md) | Claude Code hooks that refuse a bare merge, a non-draft PR and an early ready (where ready starts CI), a claimed issue's worktree and edits to a pinned copy; register a branch on entering a worktree; report stale pinned copies |
+| [commands](spec/parts/commands.md) | The five slash commands, the skill that tells a session when to use them, and the scripts that do the work: register, ready, request CI, status, land, Dependabot review |
 | [adopter-ci](spec/parts/adopter-ci.md) | What an adopting repository runs in its own GitHub Actions from its pinned copy: the issue claim check and `check-vendored.sh` |
 | [ci-release](spec/parts/ci-release.md) | This repository's "Tests" workflow: offline suites, plugin validation, version and CHANGELOG checks, then the release tag and GitHub Release |
 
@@ -66,7 +66,7 @@ Each rule links to where it is decided or written in full.
 **Parts:** each part's page links its topic docs.
 - [SKILL.md](skills/merge-coordinator/SKILL.md): when and how a session coordinates.
 - [protocol](skills/merge-coordinator/references/protocol.md): the landing sequence step by step, registration, issue claims, the Dependabot stop, ordering, test seams.
-- [adopting](skills/merge-coordinator/references/adopting.md): install, pinned copies, config, labels, CI for drafts, the probe.
+- [adopting](skills/merge-coordinator/references/adopting.md): install, pinned copies, config, labels, CI for drafts, CI on request, the probe.
 - [commands/](commands/): one file per slash command.
 
 **Cross-cutting:**
