@@ -132,7 +132,7 @@ run() {
 run_absent() {
 	local name="$1" unwanted="$2" out
 	set +e
-	out=$(MC_CONFIG="$WORK/config.json" MC_GH=./lib/fixture-gh.sh MC_FIXTURES="$FIX" \
+	out=$(MC_CONFIG="${MC_TEST_CONFIG:-$WORK/config.json}" MC_GH=./lib/fixture-gh.sh MC_FIXTURES="$FIX" \
 		MC_WORKTREE_LIST="$FIX/worktrees" MC_PID_PROBE="$FIX/probe.sh" \
 		bash "$SCRIPT" 2>&1 | grep '^  #')
 	set -e
