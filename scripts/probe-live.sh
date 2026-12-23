@@ -463,6 +463,21 @@ if [ -n "$merged_pr" ]; then
 else
 	nm "the labels and approval filters" "set mergedPr.number"
 fi
+# request-ci.sh and overlap.sh read a run through this filter, and act on each
+# field by its position.
+if [ -n "$merged_sha" ]; then
+	ci_run=$(mc_ci_run "$merged_sha" "$(mc_cfg_get ciWorkflow)" || true)
+	if printf '%s\n' "$ci_run" | awk -F'\t' 'NF == 5 && $1 ~ /^[0-9]+$/ && $2 != "" && $3 != "" && $4 ~ /^[0-9]+$/ && $5 != "-" { good = 1 } END { exit good ? 0 : 1 }'; then
+		ok "the run filter gives id, status, conclusion, attempt and actor: [$(printf '%s' "$ci_run" | tr '\t' ' ')]"
+		want "a commit no run was for gives no line" "" \
+			"$(mc_ci_run 0000000000000000000000000000000000000000 "$(mc_cfg_get ciWorkflow)")"
+	else
+		no "the run filter gives id, status, conclusion, attempt and actor" "got [$ci_run]"
+	fi
+else
+	nm "the run filter" "set mergedPr.number to a merged pull request whose head is green"
+fi
+
 # The claim reader, checked against a label that is REALLY on an open pull
 # request right now.
 #

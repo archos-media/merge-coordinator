@@ -72,6 +72,14 @@ if [ -n "${DEPS_ROWS:-}" ]; then printf '%s\n' "$DEPS_ROWS"; fi
 exit "${DEPS_STATUS:-0}"
 SH
 
+# The fake request-ci.sh, asked only for --mode: how CI starts here.
+cat >"$WORK/plugin/scripts/request-ci.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$*" = "--mode" ] || exit 9
+[ -n "${CI_MODE:-}" ] || exit 1
+printf '%s\n' "$CI_MODE"
+SH
+
 # A stub gh, for the `gh pr ready` with no number path. GH_LOG, when set,
 # collects every call it gets. Another repository's config, read from GitHub,
 # is $GH_REMOTES/OWNER__NAME.json, sent raw only when the raw Accept header asks
@@ -389,6 +397,17 @@ denies "a lookup that fails refuses it" "gh pr ready 1071" "could not check the 
 export DEPS_STATUS=0
 DEPS_SLEEP=3 MC_DEPS_TIMEOUT=1 denies "a lookup that does not finish in time refuses it" "gh pr ready 1071" "did not finish within 1 seconds"
 unset DEPS_ROWS DEPS_STATUS
+
+# Where CI starts on request, ready starts nothing, so neither command is
+# guarded. Any other answer, no answer included, keeps the guard.
+export CI_MODE=request AHEAD_STATUS=1 AHEAD_LIST=90
+allows "on request, ready goes through whoever is ahead" "gh pr ready 42"
+allows "on request, a pull request may be opened ready" "gh pr create --title x"
+export CI_MODE=ready
+denies "where ready starts CI, the line still holds" "gh pr ready 42"
+export CI_MODE=""
+denies "a mode that could not be read keeps the guard" "gh pr ready 42"
+unset CI_MODE AHEAD_STATUS AHEAD_LIST
 
 echo
 echo "test-guard-ready: $pass passed, $fail failed"

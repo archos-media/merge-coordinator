@@ -1,6 +1,6 @@
 ---
-argument-hint: "[pull request number] [--skip-deps]"
-description: Mark a pull request ready for review once nothing sharing its files is already running CI — the moment CI starts, so it is the moment the line is checked.
+argument-hint: "[pull request number] [--skip-deps] [--no-ci] [--user-approved]"
+description: Mark a pull request ready for review and start its CI, once nothing sharing its files is already running CI. Also requests CI again after a push, where CI starts only on request.
 ---
 
 Take pull request **$ARGUMENTS** out of draft.
@@ -46,6 +46,19 @@ Take pull request **$ARGUMENTS** out of draft.
    incidental — and say in the pull request why.
 
 5. Report to the user whether it went ready, or who it is waiting on.
+
+**Where CI starts on request** (`"ciStart": "request"` in
+`.github/merge-coordinator.json`), marking ready starts no CI, and neither does
+a push. The script then marks the pull request ready whoever is ahead of it,
+and requests its CI; the refusals in steps 2 and 3 hold back only the request.
+
+- **After every push**, request CI again when the head should be tested:
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/request-ci.sh" <number>`.
+- **A pull request that is not this session's own branch** is refused. Name it
+  to the user and ask whether to run CI on it. Only on their yes for that one:
+  add `--user-approved`. Never request it silently because it looked ready.
+- **The user said not to start CI:** `--no-ci` marks it ready and stops there.
+- **A red "CI passed" on a head nobody requested** is not a failure. Nothing ran.
 
 Nothing here is about whether the work is finished. That is your call. This
 only answers whether *now* is the cheap moment to start spending CI on it.

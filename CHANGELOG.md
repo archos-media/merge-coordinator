@@ -6,6 +6,26 @@ here is `## [vN.N.N]`, the form this repository's own release guard looks for.
 The section under it is published as that tag's GitHub Release, and CI
 fails a pull request whose version has no section.
 
+## [v0.7.0]
+
+- **Added:** `"ciStart": "request"`, an optional config key for a repository
+  whose CI runs only when somebody asks for it, not when a pull request is
+  pushed or marked ready. `scripts/request-ci.sh` asks: it re-runs the pull
+  request's own run, whole. It refuses a pull request that is not the branch
+  the session is on unless given `--user-approved`, and it makes the overlap
+  and Dependabot stops that `ready.sh` makes elsewhere. `requestWorkflows`
+  lists the workflow files when there is more than one. The workflow has to
+  match: see section 5b of the adoption guide. Without the key, nothing changes.
+- **Changed, only where `ciStart` is `request`:** `ready.sh` marks a pull
+  request ready whoever is ahead of it, then runs `request-ci.sh` (`--no-ci`
+  stops before that). The ready hook lets a bare `gh pr ready` and a
+  non-draft `gh pr create` through, since neither starts CI. A ready pull
+  request holds up others only while its CI is running or green. `land.sh`
+  says when a red required check means CI was never requested, and
+  `--update-branch` requests CI on the updated head.
+- **Fixed:** the cost report timed a re-run from the first attempt's creation,
+  so a run re-run hours later was reported as hours long.
+
 ## [v0.6.0]
 
 - **Changed:** on `serialized-claim`, a pull request the default branch has

@@ -149,6 +149,14 @@ else
 	export MC_CONFIG="$MC_TARGET_CONFIG"
 fi
 
+# Where CI starts on request ("ciStart": "request" in the config), being ready
+# starts nothing, so there is nothing here to guard: request-ci.sh asks the
+# question when CI is asked for. An answer that is not "request", a failure to
+# read one included, leaves the checks below in place.
+if [ "$(mc_timed "${MC_GH_TIMEOUT:-20}" bash "$here/request-ci.sh" --mode 2>/dev/null)" = request ]; then
+	exit 0
+fi
+
 # --------------------------------------------------------------------------
 # `gh pr create` that is not a draft.
 #

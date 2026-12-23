@@ -290,6 +290,57 @@ registers. It is also why the condition must go on the aggregate job. Left off,
 that job reports `success` — a real pass, which every protection rule accepts
 and no reader can distinguish from a tested one.
 
+## 5b. CI that starts only on request
+
+Section 5 stops drafts from spending CI. Marking ready still starts it, for
+whoever marks it, whenever they do. On a runner you own, with a few slots, two
+teammates marking pull requests ready can take it for an hour ahead of the one
+you are trying to land. Here CI runs when somebody decides it should.
+
+**The mechanism is a re-run.** GitHub judges a pull request only by its own
+`pull_request` runs, so a `workflow_dispatch` run cannot satisfy a required
+check. A label does not work as the trigger either: any other label starts a
+newer run of the workflow, which replaces the green one. So a push starts a run
+whose jobs skip, and the request is a full re-run of that run.
+
+In the workflow:
+
+1. `types: [opened, synchronize, reopened]`, without `ready_for_review`.
+2. A first job that every other job `needs`, with the only condition:
+
+   ```yaml
+   if: >-
+     github.event_name == 'push' ||
+     github.event.pull_request.user.login == 'dependabot[bot]' ||
+     ((github.run_attempt > 1 || (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch))
+     && contains(fromJSON(vars.CI_REQUESTERS || '[]'), github.triggering_actor))
+   ```
+
+   `CI_REQUESTERS` is a repository or organisation variable, a JSON list of
+   accounts: `["alice"]`. With no such variable no request runs anything.
+3. The aggregate job, `if: always()`, **fails** when the first job was
+   skipped. Unlike in section 5 it must not skip along with the others: whether
+   a skipped required check blocks a merge depends on the ruleset, and a red one
+   always does.
+4. **Merge the base in yourself.** A re-run checks out the merge commit of the
+   original push, and GitHub does not rebuild that commit when only the base
+   moves. So the first job records the base branch's current commit as an
+   output, and each job checks out with `fetch-depth: 0` and merges the pull
+   request's head into that commit. Record it once: jobs that each look it up
+   can test different trees.
+5. One concurrency group per ref. A second one for drafts has no use here.
+
+Then set `"ciStart": "request"` in `.github/merge-coordinator.json`, in the same
+pull request, and `requestWorkflows` when more than one workflow waits to be
+asked.
+
+**What to know before you choose it.** The account list guards against a slip,
+not against a person: anyone who can push can edit the workflow in their own
+pull request. A re-run by an account that is not listed runs nothing and turns a
+green pull request red, until it is requested again. GitHub re-runs a run for 30
+days; after that, push. And "re-run failed jobs" tests against the base the
+earlier attempt recorded, so `request-ci.sh` always re-runs the whole run.
+
 ## 6. Check it works
 
 **Run `scripts/probe-live.sh` first.** The `test-*.sh` suites are offline,

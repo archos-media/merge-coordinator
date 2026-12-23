@@ -113,6 +113,9 @@ Two ways out:
   is **refused when the PR touches a hotspot**, because update-branch resolves
   by merging, and a clean merge is precisely the dangerous case there.
 
+Where CI starts on request (`ciStart`), `--update-branch` requests it on the
+new head; after a rebase of your own, run `request-ci.sh` yourself.
+
 Either way the checks re-run and `land.sh` has to be run again. That is not a
 failure; it is the sequence working.
 
@@ -302,6 +305,7 @@ look.
 | Where | When | Gets past it |
 |---|---|---|
 | `ready.sh` | after the title and duplicate-claim checks, before the overlap check | `--skip-deps`, `MERGE_COORDINATOR_OVERRIDE=1` |
+| `request-ci.sh` | where CI starts on request, before the overlap check; `ready.sh` leaves the stop to it there | `--skip-deps`, `MERGE_COORDINATOR_OVERRIDE=1` |
 | `land.sh` | before step 1; not for `--post-merge` or `--release-claim` | `--skip-deps`, `MERGE_COORDINATOR_OVERRIDE=1` |
 | `guard-ready.sh` | a raw `gh pr ready`, under its own 20 s limit (`MC_DEPS_TIMEOUT`) | `MERGE_COORDINATOR_OVERRIDE=1`; "later" goes through `ready.sh --skip-deps` |
 

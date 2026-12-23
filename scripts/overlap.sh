@@ -51,6 +51,9 @@
 #                               number of every NON-DRAFT open PR that shares
 #                               ground with #42, one per line. Exit 0 nothing
 #                               ahead, 1 something ahead, 3 could not tell.
+#                               Where CI starts on request (ciStart in the
+#                               config), only those whose CI is running or
+#                               green: the rest have spent nothing.
 #
 #         overlap.sh 42 --ci-ahead --except=90,91
 #                               the same, never naming these. ready.sh passes
@@ -205,9 +208,10 @@ mc_hotspots | sed 's/^/HOTSPOT\t/' >>"$records"
 # file got told it was fifth in a chain of seven.
 backbone=$(mc_cfg_get backbone)
 
-MC_FOCUS="$focus" MC_RECORDS="$records" MC_BACKBONE="$backbone" \
-	MC_CI_AHEAD="$ci_ahead" MC_EXCEPT="$except" MC_BLOCKED_LABEL="$(mc_cfg_get labels.blocked)" \
-	mc_py -c '
+analyse() {
+	MC_FOCUS="$focus" MC_RECORDS="$records" MC_BACKBONE="$backbone" \
+		MC_CI_AHEAD="$ci_ahead" MC_EXCEPT="$except" MC_BLOCKED_LABEL="$(mc_cfg_get labels.blocked)" \
+		mc_py -c '
 import os, sys
 from collections import defaultdict
 
@@ -662,3 +666,38 @@ if declarations:
     print()
 print("Land with /merge-land <number>, which re-checks all of this before it acts.")
 '
+}
+
+if [ "$ci_ahead" -ne 1 ]; then
+	analyse
+	exit
+fi
+
+rc=0
+ahead=$(analyse) || rc=$?
+[ "$rc" -eq 1 ] && [ -n "$ahead" ] || exit "$rc"
+
+# Where CI starts on request, a pull request can be out of draft having run
+# nothing, and it holds up nobody: whoever is waiting to be asked about it has no
+# CI to waste. Only one whose CI is running, or is green and would go stale, is
+# ahead. A red one has nothing to keep either: its fix needs a new run.
+ci_start=$(mc_ci_start) || exit 3
+if [ "$ci_start" = request ]; then
+	ci_workflow=$(mc_cfg_get ciWorkflow)
+	kept=""
+	for n in $ahead; do
+		if ! sha=$(mc_pr_head_sha "$n") || ! run=$(mc_ci_run "$sha" "$ci_workflow"); then
+			echo "merge-coordinator: could not read whether #$n has its CI running. Nothing was decided." >&2
+			exit 3
+		fi
+		[ -n "$run" ] || continue
+		case "$(mc_ci_phase "$run")" in
+		green | running) kept="$kept$n
+" ;;
+		esac
+	done
+	ahead=${kept%$'\n'}
+	[ -n "$ahead" ] || exit 0
+fi
+printf '%s\n' "$ahead"
+exit 1

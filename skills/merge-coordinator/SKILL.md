@@ -69,6 +69,13 @@ ready pull requests over the same files cost a whole extra suite between them â€
 whichever lands second has main move underneath it, so its merge group builds a
 tree nothing has tested.
 
+**In a repository whose config says `"ciStart": "request"`, neither ready nor a
+push starts CI.** `/merge-ready` marks the pull request ready and then requests
+its CI; after a later push, run `scripts/request-ci.sh <number>` again. The
+refusal above then holds back the request, not the ready. CI for a pull
+request that is not your own branch is the user's to grant: name it and ask,
+and only then pass `--user-approved`.
+
 Pull requests with **nothing in common are not serialized**. They both run CI
 once and both land off a cached merge group. The line only exists where the
 work actually collides.

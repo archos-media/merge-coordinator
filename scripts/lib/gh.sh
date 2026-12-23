@@ -1086,3 +1086,186 @@ ROWS
 	fi
 	return 0
 }
+
+# --------------------------------------------------------------------------
+# How CI starts, and who is ahead in its line
+# --------------------------------------------------------------------------
+
+# mc_ci_start — what starts CI on a pull request here: prints "ready" (marking
+# it ready does, the default) or "request" (only request-ci.sh does).
+#
+# When this checkout's config does not say, the DEFAULT BRANCH's is asked. The
+# workflow a pull request runs comes from its merge with the default branch, so
+# a branch cut before the repository switched already runs the new workflow
+# while its own config still says nothing. A checkout that does say is believed:
+# it is the pull request making the switch.
+mc_ci_start() {
+	local mode repo base work
+	mode=$(mc_cfg_get_opt ciStart "") || return 1
+	if [ -z "$mode" ]; then
+		repo=$(mc_repo) || return 1
+		base=$(mc_cfg_get defaultBranch) || return 1
+		work=$(mktemp -d) || return 1
+		if mc_gh api "repos/$repo/contents/.github/merge-coordinator.json?ref=$base" \
+			-H "Accept: application/vnd.github.raw" >"$work/config" 2>"$work/err"; then
+			mode=$(MC_CONFIG="$work/config" mc_cfg_get_opt ciStart ready) || mode=""
+		elif case "$(cat "$work/err")" in *"HTTP 404"*) true ;; *) false ;; esac; then
+			mode=ready # the pull request that adds the config is still open
+		else
+			sed 's/^/  /' "$work/err" >&2
+		fi
+		rm -rf "$work"
+		[ -n "$mode" ] || {
+			mc_warn "could not read on $base how CI starts in this repository."
+			return 1
+		}
+	fi
+	case "$mode" in
+	ready | request) printf '%s\n' "$mode" ;;
+	*)
+		mc_warn "ciStart is '$mode' in the config; expected ready or request."
+		return 1
+		;;
+	esac
+}
+
+# mc_ci_run <sha> <workflow file> — the newest pull_request run of a workflow on
+# a commit: id<TAB>status<TAB>conclusion<TAB>attempt<TAB>actor, "-" for an empty
+# field. Prints nothing when there is no run, and fails when it could not look.
+mc_ci_run() {
+	local sha="$1" workflow="$2" repo
+	repo=$(mc_repo)
+	mc_gh api "repos/$repo/actions/workflows/$workflow/runs" \
+		-X GET -f head_sha="$sha" -f event=pull_request \
+		--jq '.workflow_runs | if length == 0 then empty else (max_by(.id) | [(.id | tostring), .status, (.conclusion // "-"), (.run_attempt | tostring), (.actor.login // "-")] | @tsv) end' \
+		2>/dev/null
+}
+
+# mc_ci_phase <mc_ci_run line> — where that run stands, for a repository where
+# CI starts on request:
+#   green        it passed
+#   running      it was requested, and is queued or running
+#   first        the push's own short run, not finished yet
+#   unrequested  the push's own short run, finished: nobody asked for CI yet
+#   red          it was requested and did not pass
+# Dependabot's runs start by themselves, so theirs count as requested.
+mc_ci_phase() {
+	local status conclusion attempt actor requested=0
+	IFS=$'\t' read -r _ status conclusion attempt actor <<<"$1"
+	if [ "$attempt" != 1 ] || [ "$actor" = "dependabot[bot]" ]; then requested=1; fi
+	case "$status,$conclusion,$requested" in
+	completed,success,*) echo green ;;
+	completed,*,1) echo red ;;
+	completed,*,0) echo unrequested ;;
+	*,1) echo running ;;
+	*) echo first ;;
+	esac
+}
+
+# mc_describe_ahead <number> — one line on where a pull request ahead of this one
+# stands.
+#
+# overlap.sh counts every pull request that is out of draft. That includes one
+# that is green and idle, an idle Dependabot branch, and one that merged seconds
+# ago. The refusal used to name bare numbers, so every session looked each one
+# up by hand before it could tell a live blocker from a stale one. This line
+# is that lookup. It reports; it does not decide.
+mc_describe_ahead() {
+	local n="$1" repo owner name row state queued updated author head run run_status run_result who
+	repo=$(mc_repo)
+	owner=${repo%%/*}
+	name=${repo#*/}
+	# isInMergeQueue exists only in GraphQL. Fields are joined on a comma, and
+	# jq writes the placeholders, because an empty field collapses a tab split.
+	row=$(mc_gh api graphql -F n="$n" -f owner="$owner" -f name="$name" \
+		-f query='query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){state isInMergeQueue updatedAt headRefOid author{login}}}}' \
+		--jq '.data.repository.pullRequest | [.state, (.isInMergeQueue|tostring), .updatedAt, (.author.login // "unknown"), .headRefOid] | join(",")' \
+		2>/dev/null) || row=""
+	IFS=, read -r state queued updated author head <<EOF
+$row
+EOF
+	who="Author $author, last updated $updated."
+	case "$state" in
+	MERGED) echo "  #$n merged after the list was read. Run ready.sh again." ;;
+	CLOSED) echo "  #$n was closed after the list was read. Run ready.sh again." ;;
+	OPEN)
+		if [ "$queued" = "true" ]; then
+			echo "  #$n is in the merge queue. It lands soon; wait for it."
+			return 0
+		fi
+		# The newest CI run on the head commit, by run id. NOT a check rollup
+		# by name: a PR just marked ready still carries its draft's skipped
+		# twin under the same check names, and that reads as finished.
+		run=$(mc_gh api "repos/$repo/actions/workflows/$(mc_cfg_get ciWorkflow)/runs" \
+			-X GET -f head_sha="$head" -f event=pull_request \
+			--jq '.workflow_runs | if length == 0 then "none," else (max_by(.id) | [.status, (.conclusion // "")] | join(",")) end' \
+			2>/dev/null) || run=""
+		IFS=, read -r run_status run_result <<EOF
+$run
+EOF
+		case "$run_status,$run_result" in
+		completed,success) echo "  #$n is green and not in the queue. $who" ;;
+		completed,skipped | none,) echo "  #$n has not started its CI yet. $who" ;;
+		completed,*) echo "  #$n finished its CI as '$run_result' and is not in the queue. $who" ;;
+		queued,* | in_progress,* | waiting,* | pending,* | requested,*) echo "  #$n has CI running. $who" ;;
+		*) echo "  #$n: could not read its CI. $who" ;;
+		esac
+		;;
+	# gh can print its error on stdout, so anything else is "could not look".
+	*) echo "  #$n: could not read its state." ;;
+	esac
+}
+
+# mc_ci_line <pr> <force 0|1> <what waiting costs> — is the CI line clear for
+# this pull request? Returns 0 when no pull request ahead shares its ground, or
+# under --force; otherwise 1, having said on stderr who is ahead and where each
+# stands. Run mc_deps_gate first: it sets MC_DEPS_WAITING.
+mc_ci_line() {
+	local pr="$1" force="$2" waiting_costs="$3" ahead status=0 numbers="" line n
+	local except=()
+	# Under --skip-deps the Dependabot pull requests the user put off are not
+	# ahead either, or this check would refuse next, naming the same ones.
+	if [ -n "${MC_DEPS_WAITING:-}" ]; then
+		except=("--except=$(printf '%s' "$MC_DEPS_WAITING" | tr ' ' ',')")
+	fi
+	ahead=$(bash "$MC_SCRIPTS_DIR/overlap.sh" "$pr" --ci-ahead ${except[@]+"${except[@]}"} 2>&1) || status=$?
+	if [ "$status" -eq 0 ]; then
+		echo "merge-coordinator: nothing ahead in the CI line shares ground with #$pr."
+		return 0
+	fi
+
+	# Everything below is a refusal. --force turns it into a warning, and never
+	# into silence: a forced start is exactly the one somebody will want to find
+	# in the log afterwards.
+	{
+		if [ "$status" -eq 1 ]; then
+			# Numbers only. overlap.sh's warnings arrive on the same stream.
+			while IFS= read -r line; do
+				case "$line" in
+				'' | *[!0-9]*) ;;
+				*) numbers="$numbers $line" ;;
+				esac
+			done <<EOF
+$ahead
+EOF
+			echo "merge-coordinator: #$pr shares ground with pull request(s) that are out of draft:$numbers"
+			for n in $numbers; do
+				mc_describe_ahead "$n"
+			done
+			echo "  Whichever of you lands second has main move underneath it, so its merge"
+			echo "  group builds a tree nothing has tested and pays for a second full suite."
+			echo "  $waiting_costs Run 'overlap.sh $pr' to see what you share."
+		else
+			echo "merge-coordinator: could not work out what is ahead of #$pr."
+			printf '%s\n' "$ahead" | sed 's/^/  /'
+			echo "  Not looking and finding nothing are different answers. This one is 'could not look'."
+		fi
+		echo
+		if [ "$force" -eq 1 ]; then
+			echo "  --force given. Going on with #$pr anyway."
+		else
+			echo "  Add --force to do it anyway."
+		fi
+	} >&2
+	[ "$force" -eq 1 ]
+}

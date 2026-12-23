@@ -109,6 +109,46 @@ step() {
 	echo "-- $*"
 }
 
+# Where CI starts on request, a head nobody asked CI for carries a red required
+# check, which reads like a failure. Say which it is, and the command.
+say_if_not_requested() {
+	local mode run
+	mode=$(mc_ci_start) || return 0
+	[ "$mode" = request ] || return 0
+	run=$(mc_ci_run "$head_sha" "$(mc_cfg_get ciWorkflow)") || return 0
+	[ -n "$run" ] || return 0
+	case "$(mc_ci_phase "$run")" in
+	first | unrequested)
+		echo "       CI has not been requested on this head, so nothing ran. Request it with"
+		echo "       request-ci.sh $pr, and land when it is green."
+		;;
+	esac
+}
+
+# Updating the branch is a push, and where CI starts on request a push starts
+# none. The user is landing this pull request, so its CI is theirs to spend:
+# hence --user-approved, and --force past the line it is already at the head of.
+request_ci_after_update() {
+	local mode sha i=0
+	mode=$(mc_ci_start) || mc_die "the branch is being updated, but its CI may need a request: request-ci.sh $pr"
+	[ "$mode" = request ] || return 0
+	if [ "$dry_run" -eq 1 ]; then
+		echo "       would run: request-ci.sh $pr --user-approved --force --skip-deps"
+		return 0
+	fi
+	# GitHub updates the branch in the background.
+	while :; do
+		sha=$(mc_pr_head_sha "$pr" || true)
+		[ -n "$sha" ] && [ "$sha" != "$head_sha" ] && break
+		i=$((i + 1))
+		[ "$i" -lt "${MC_REQUEST_TRIES:-15}" ] ||
+			mc_die "the branch has not been updated yet, so CI was not requested on it. In a minute: request-ci.sh $pr"
+		sleep "${MC_REQUEST_SLEEP:-3}"
+	done
+	bash "$here/request-ci.sh" "$pr" --user-approved --force --skip-deps ||
+		mc_die "the branch is up to date, but its CI was not requested. When the reason above is settled: request-ci.sh $pr"
+}
+
 claim_held=0
 drop_claim() {
 	[ "$claim_held" -eq 1 ] || return 0
@@ -495,6 +535,7 @@ EOF
 
 		if [ "$update_branch" -eq 1 ]; then
 			mc_do mc_gh api --method PUT "repos/$repo/pulls/$pr/update-branch" >/dev/null
+			request_ci_after_update
 			mc_die "asked GitHub to bring the branch up to date. Checks now re-run on the
 	  new head; re-run this script when they are green. (Not an error — just not
 	  finished.)"
@@ -525,6 +566,7 @@ EOF
 	echo "       reading required checks on $head_sha:"
 
 	if ! mc_require_checks "$head_sha"; then
+		say_if_not_requested
 		mc_die "not landing. A check that is missing, running, cancelled or failed is
 	  not a pass. Note that a run cancelled by a later push reports success to
 	  'gh run watch --exit-status' — that is why this reads conclusions directly."
